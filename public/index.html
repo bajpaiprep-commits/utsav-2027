@@ -4,7 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Utsav ’27 — Digital New Year 2027 Packs &amp; Calendars</title>
-  <meta name="description" content="New Year 2027 greeting cards, WhatsApp/Telegram stickers, custom emojis, 2027 printable calendars, and resolution toolkits from ₹49. Verified UPI checkout via srijanbajpai24@ybl." />
+  <meta name="description" content="New Year 2027 greeting cards, WhatsApp/Telegram stickers, custom emojis, 2027 printable calendars, and resolution toolkits from ₹49. Verified UPI & Razorpay checkout." />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/assets/logo.png" />
+  <meta property="og:image" content="https://utsav27.cloud.run/assets/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -12,23 +15,22 @@
 </head>
 <body>
   <div class="promo-strip">
-    <strong>Buy 1, Gift 1 Free</strong> · Every pack now includes a full <strong>12-Month Printable 2027 Calendar</strong> · Share once for <strong>1 Free Sticker</strong>.
+    <strong>Buy 1, Gift 1 Free</strong> · Every pack includes a <strong>12-Month 2027 Calendar</strong> + <strong>8 HD Stickers</strong> · Refer 1 friend for a <strong>Free Bonus Sticker</strong>.
     <a href="#free-drop">Claim Free Sticker</a>
   </div>
 
   <header class="site-header">
     <div class="container nav-inner">
       <a class="brand" href="#top" aria-label="Utsav 27 Home">
-        <span class="brand-mark" aria-hidden="true"></span>
-        Utsav <span class="brand-year">’27</span>
+        <img class="brand-logo" src="/assets/logo-128.png" alt="Utsav ’27 emblem" width="36" height="36" />
+        <span>Utsav <span class="brand-year">’27</span></span>
       </a>
 
       <nav class="nav-links" aria-label="Primary">
         <a href="#catalog">Packs</a>
         <a href="#studio">Preview Studio</a>
         <a href="#calendar-peek">2027 Calendar</a>
-        <a href="#free-drop">Free Sticker</a>
-        <a href="#estimator">Profit Model</a>
+        <a href="#free-drop">Free Stickers</a>
       </nav>
 
       <div class="nav-actions">
@@ -219,29 +221,38 @@
       </div>
     </section>
 
-    <!-- Share to Unlock 1 Free Sticker (Strict PII Dedup) -->
+    <!-- Share & Refer to Unlock Free Stickers -->
     <section class="section section-linen" id="free-drop">
       <div class="container free-grid">
-        <div class="sticker-showcase protected-wrap">
-          <img class="protected-img" src="/assets/stickers.jpg" alt="Watermarked 2027 sticker sheet preview" draggable="false" />
-          <p style="font-size:12.5px; color:var(--ink-muted); margin:10px 4px 2px;">
-            Preview only — share once and verify below to unlock <strong>1 clean 512×512 transparent firework sticker PNG</strong>.
+        <div>
+          <div class="sticker-duo">
+            <div class="sticker-showcase protected-wrap">
+              <img class="protected-img" src="/assets/stickers-festive.jpg" alt="Indian festive 2027 WhatsApp stickers preview" draggable="false" />
+            </div>
+            <div class="sticker-showcase protected-wrap">
+              <img class="protected-img" src="/assets/stickers-hustle.jpg" alt="Hustle and travel 2027 WhatsApp stickers preview" draggable="false" />
+            </div>
+          </div>
+          <p style="font-size:12.5px; color:var(--ink-muted); margin:10px 4px 0;">
+            Previews only — every paid pack unlocks <strong>all 8 transparent 512×512 WhatsApp PNG stickers</strong> + 3 HD sheets. Refer a friend below for a <strong>bonus Festive Auto sticker</strong>!
           </p>
         </div>
 
         <div class="claim-card">
-          <p class="section-kicker">Share &amp; Unlock · Strictly 1 Per Person</p>
-          <h2 class="section-title" style="font-size:34px;">Get 1 free 2027 sticker.</h2>
+          <p class="section-kicker">Share &amp; Refer · Strictly 1 Per Person</p>
+          <h2 class="section-title" style="font-size:34px;">Get 1 free sticker + 1 referral bonus.</h2>
           <p style="font-size:14px; color:var(--ink-soft); margin:8px 0 18px;">
-            To keep rewards fair, we validate your <strong>logged-in Google email</strong>, <strong>entered email</strong> (blocking Gmail dot/<code>+</code> aliases), <strong>Indian mobile number</strong>, and <strong>device</strong> using keyed HMAC-SHA256 hashes — one sticker per person only.
+            Share once to unlock the <strong>Golden Firework</strong> sticker (verified via Google email, email, mobile &amp; device hashes). Share your <strong>referral link</strong> — when a friend claims, you unlock the exclusive <strong>Festive Auto</strong> sticker!
           </p>
 
-          <div class="share-row" style="margin-bottom:18px;">
+          <div class="share-row" style="margin-bottom:14px;">
             <button class="btn btn-outline btn-sm" id="shareWaBtn" type="button">1. Share on WhatsApp</button>
             <button class="btn btn-outline btn-sm" id="shareLiBtn" type="button">Share on LinkedIn</button>
             <button class="btn btn-ghost btn-sm" id="shareCopyBtn" type="button">Copy Link</button>
           </div>
           <p id="shareStatus" class="share-status">Share once above to activate your claim form.</p>
+
+          <div id="referralBox" class="referral-box" style="display:none;"></div>
 
           <form id="stickerClaimForm" novalidate>
             <div class="field" style="margin-bottom:12px;">
@@ -265,89 +276,19 @@
         </div>
       </div>
     </section>
-
-    <!-- Profit Estimator (kept for founder planning) -->
-    <section class="section" id="estimator">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <p class="section-kicker">Unit Economics</p>
-            <h2 class="section-title">Pocket-friendly profit estimator.</h2>
-            <p class="section-desc">
-              With direct UPI (<code>srijanbajpai24@ybl</code>), payment gateway fees drop to 0% — or model 2.5% when adding Razorpay/Cashfree later.
-            </p>
-          </div>
-        </div>
-
-        <div class="calc-grid">
-          <div class="calc-panel">
-            <div class="preset-row">
-              <button class="preset-btn active" type="button" data-preset="organic">Organic Launch</button>
-              <button class="preset-btn" type="button" data-preset="viral">Viral Reels Push</button>
-              <button class="preset-btn" type="button" data-preset="b2b">Creator + B2B</button>
-            </div>
-            <div class="range-group">
-              <div class="range-label"><label for="visitorsRange">Campaign Visitors</label><strong class="tabular" id="visitorsVal">5,000</strong></div>
-              <input id="visitorsRange" type="range" min="1000" max="50000" step="500" value="5000" />
-            </div>
-            <div class="range-group">
-              <div class="range-label"><label for="convRange">Conversion Rate</label><strong class="tabular" id="convVal">4.0%</strong></div>
-              <input id="convRange" type="range" min="0.5" max="10" step="0.5" value="4" />
-            </div>
-            <div class="range-group">
-              <div class="range-label"><label for="avgPriceRange">Average Solo Pack Price</label><strong class="tabular" id="avgPriceVal">₹99</strong></div>
-              <input id="avgPriceRange" type="range" min="49" max="299" step="10" value="99" />
-            </div>
-            <div class="range-group">
-              <div class="range-label"><label for="bulkCountRange">Bulk Packs (₹999)</label><strong class="tabular" id="bulkCountVal">20</strong></div>
-              <input id="bulkCountRange" type="range" min="0" max="150" step="5" value="20" />
-            </div>
-            <div class="range-group">
-              <div class="range-label"><label for="feeRange">Gateway Fee (0% direct UPI)</label><strong class="tabular" id="feeVal">0.0%</strong></div>
-              <input id="feeRange" type="range" min="0" max="5" step="0.5" value="0" />
-            </div>
-          </div>
-
-          <div class="calc-results tabular">
-            <div>
-              <div class="profit-hero">
-                <span>Estimated Net Profit</span>
-                <strong id="netProfitOut">₹39,780</strong>
-                <small id="marginOut">100.0% margin</small>
-              </div>
-              <div class="breakdown-grid">
-                <div class="breakdown-item"><span>Gross Revenue</span><strong id="grossOut">₹39,780</strong></div>
-                <div class="breakdown-item"><span>Gateway Fees</span><strong id="feeOut">₹0</strong></div>
-                <div class="breakdown-item"><span id="soloCountLabel">Solo Orders (200)</span><strong id="soloRevOut">₹19,800</strong></div>
-                <div class="breakdown-item"><span id="bulkCountLabel">Bulk Orders (20)</span><strong id="bulkRevOut">₹19,980</strong></div>
-              </div>
-            </div>
-            <div class="revenue-bar-wrap">
-              <div class="revenue-bar" aria-hidden="true">
-                <div class="bar-solo" id="barSolo" style="width: 49.8%"></div>
-                <div class="bar-bulk" id="barBulk" style="width: 50.2%"></div>
-                <div class="bar-fee" id="barFee" style="width: 0%"></div>
-              </div>
-              <div class="bar-legend">
-                <span><i class="legend-dot" style="background:#e27858"></i>Solo Packs</span>
-                <span><i class="legend-dot" style="background:#f0cf88"></i>Bulk Packs</span>
-                <span><i class="legend-dot" style="background:#6c645b"></i>Fees</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
   <footer class="site-footer">
     <div class="container">
       <div class="footer-inner">
-        <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"></span>Utsav <span class="brand-year">’27</span></a>
+        <a class="brand" href="#top">
+          <img class="brand-logo" src="/assets/logo-128.png" alt="Utsav ’27 emblem" width="34" height="34" />
+          <span>Utsav <span class="brand-year">’27</span></span>
+        </a>
         <div class="footer-links">
           <a href="#catalog">Packs</a>
           <a href="#calendar-peek">2027 Calendar</a>
-          <a href="#free-drop">Free Sticker</a>
+          <a href="#free-drop">Free Stickers</a>
           <a href="/privacy">Privacy Policy</a>
           <a href="/terms">Terms</a>
           <a href="/refunds">Refund Policy</a>
@@ -356,7 +297,7 @@
         </div>
       </div>
       <div class="footer-note">
-        <span>Utsav ’27 · Protected Digital Downloads · UPI: <code>srijanbajpai24@ybl</code></span>
+        <span>Utsav ’27 · Protected Digital Downloads · UPI &amp; Razorpay Ready</span>
         <span>All downloads unlock strictly after server-side payment verification.</span>
       </div>
     </div>

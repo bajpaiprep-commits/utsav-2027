@@ -133,10 +133,13 @@ async function promptGoogleSignIn() {
 async function refreshAccountStatus() {
   if (!state.user) {
     state.isAdmin = false;
+    state.referral = null;
     $('#authBtn').textContent = 'Sign in';
     $('#myOrdersBtn').style.display = 'none';
     $('#adminBtn').style.display = 'none';
     $('#claimSubmitBtn').textContent = 'Sign in & Claim 1 Free Sticker';
+    const refBox = $('#referralBox');
+    if (refBox) refBox.style.display = 'none';
     return;
   }
 
@@ -148,15 +151,35 @@ async function refreshAccountStatus() {
   try {
     const me = await apiFetch('/api/me');
     state.isAdmin = Boolean(me.isAdmin);
+    state.referral = me.referral || null;
     $('#adminBtn').style.display = state.isAdmin ? 'inline-flex' : 'none';
     if (me.freeSticker?.claimed && me.freeSticker.downloadUrl) {
       const box = $('#claimResult');
       box.style.display = 'block';
       box.className = 'claim-result ok';
       box.innerHTML = `
-        <strong>Already unlocked for your account!</strong><br/>
-        <a class="btn btn-primary btn-sm" style="margin-top:8px;" href="${escapeHtml(me.freeSticker.downloadUrl)}">Download Your 1 Free Sticker PNG</a>
+        <strong>Free Golden Firework sticker unlocked!</strong><br/>
+        <a class="btn btn-primary btn-sm" style="margin-top:8px;" href="${escapeHtml(me.freeSticker.downloadUrl)}">Download Golden Firework PNG</a>
       `;
+    }
+    if (me.referral) {
+      const refBox = $('#referralBox');
+      refBox.style.display = 'block';
+      refBox.innerHTML = `
+        <strong>Your Referral Link (${me.referral.count} friend${me.referral.count === 1 ? '' : 's'} joined)</strong>
+        <span style="color:var(--ink-soft);">Share this link — when 1 friend claims a free sticker, you unlock the exclusive <strong>Festive Auto</strong> 512×512 PNG!</span>
+        <div class="referral-link-row">
+          <input type="text" readonly value="${escapeHtml(me.referral.shareUrl)}" id="myRefLinkInput" />
+          <button class="btn btn-outline btn-sm" type="button" id="copyMyRefBtn">Copy</button>
+        </div>
+        ${me.referral.bonusStickerUnlocked && me.referral.bonusDownloadUrl
+          ? `<a class="btn btn-accent btn-sm" style="margin-top:8px;" href="${escapeHtml(me.referral.bonusDownloadUrl)}">Download Bonus Festive Auto PNG</a>`
+          : ''}
+      `;
+      $('#copyMyRefBtn').addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(me.referral.shareUrl); } catch { /* ignore */ }
+        showToast('Referral link copied!');
+      });
     }
   } catch (err) {
     console.warn('Account status error:', err.message);
@@ -530,8 +553,11 @@ function getGuestOrderToken(orderId) {
 async function startCheckout(guestDetails = null) {
   if (state.cart.length === 0) return;
 
+  const hasGuest = Boolean(guestDetails && typeof guestDetails === 'object' && typeof guestDetails.guestEmail === 'string');
+  const safeGuest = hasGuest ? guestDetails : null;
+
   // If not signed in and guest details not provided yet, collect email + mobile inline (NO forced login!)
-  if (!state.user && !guestDetails) {
+  if (!state.user && !safeGuest) {
     const subtotal = getCartSubtotal();
     $('#checkoutTitle').textContent = 'Quick Checkout';
     $('#checkoutBody').innerHTML = `
@@ -566,7 +592,7 @@ async function startCheckout(guestDetails = null) {
     });
     $('#guestSwitchGoogleBtn').addEventListener('click', async () => {
       const signed = await promptGoogleSignIn();
-      if (signed) startCheckout();
+      if (signed) startCheckout(null);
     });
     openModal('checkoutModal');
     return;
@@ -583,7 +609,7 @@ async function startCheckout(guestDetails = null) {
         packIds: state.cart,
         giftFree: state.giftFree,
         giftRecipient: state.giftRecipient,
-        ...(guestDetails || {})
+        ...(safeGuest || {})
       })
     });
 
@@ -616,6 +642,7 @@ async function startCheckout(guestDetails = null) {
           amount: order.razorpay.amountPaise,
           currency: order.razorpay.currency,
           name: order.razorpay.name,
+          image: `${window.location.origin}/assets/logo.png`,
           description: order.razorpay.description,
           order_id: order.razorpay.razorpayOrderId,
           prefill: order.razorpay.prefill,
@@ -906,14 +933,15 @@ function initFreeStickerFlow() {
           deviceId: state.deviceId,
           shareChannel: state.sharedChannel,
           sharedConfirmed: true,
-          consentAccepted: $('#claimConsent').checked
+          consentAccepted: $('#claimConsent').checked,
+          refCode: localStorage.getItem('u27_ref') || ''
         })
       });
       resBox.style.display = 'block';
       resBox.className = 'claim-result ok';
       resBox.innerHTML = `
         <strong>${escapeHtml(data.message)}</strong><br/>
-        <a class="btn btn-primary btn-sm" style="margin-top:8px;" href="${escapeHtml(data.downloadUrl)}">Download Your 1 Free Sticker PNG</a>
+        <a class="btn btn-primary btn-sm" style="margin-top:8px;" href="${escapeHtml(data.downloadUrl)}">Download Golden Firework PNG</a>
       `;
     } catch (err) {
       resBox.style.display = 'block';
@@ -926,43 +954,16 @@ function initFreeStickerFlow() {
   });
 }
 
-/* ── Profit Estimator ── */
-function updateCalculator() {
-  const visitors = Number($('#visitorsRange').value);
-  const conv = Number($('#convRange').value);
-  const avgPrice = Number($('#avgPriceRange').value);
-  const bulk = Number($('#bulkCountRange').value);
-  const feePct = Number($('#feeRange').value);
-
-  const soloOrders = Math.round(visitors * (conv / 100));
-  const soloRev = soloOrders * avgPrice;
-  const bulkRev = bulk * 999;
-  const gross = soloRev + bulkRev;
-  const fee = gross * (feePct / 100);
-  const net = gross - fee;
-  const margin = gross > 0 ? (net / gross) * 100 : 0;
-
-  $('#visitorsVal').textContent = visitors.toLocaleString('en-IN');
-  $('#convVal').textContent = conv.toFixed(1) + '%';
-  $('#avgPriceVal').textContent = formatINR(avgPrice);
-  $('#bulkCountVal').textContent = String(bulk);
-  $('#feeVal').textContent = feePct.toFixed(1) + '%';
-  $('#netProfitOut').textContent = formatINR(net);
-  $('#marginOut').textContent = `${margin.toFixed(1)}% margin`;
-  $('#grossOut').textContent = formatINR(gross);
-  $('#feeOut').textContent = formatINR(fee);
-  $('#soloCountLabel').textContent = `Solo Orders (${soloOrders.toLocaleString('en-IN')})`;
-  $('#soloRevOut').textContent = formatINR(soloRev);
-  $('#bulkCountLabel').textContent = `Bulk Orders (${bulk})`;
-  $('#bulkRevOut').textContent = formatINR(bulkRev);
-
-  $('#barSolo').style.width = `${gross > 0 ? ((soloRev * (1 - feePct / 100)) / gross) * 100 : 0}%`;
-  $('#barBulk').style.width = `${gross > 0 ? ((bulkRev * (1 - feePct / 100)) / gross) * 100 : 0}%`;
-  $('#barFee').style.width = `${gross > 0 ? feePct : 0}%`;
-}
-
 /* ── Boot ── */
 async function init() {
+  // Capture ?ref=REF-XXXXXX referral code from URL
+  try {
+    const refParam = new URLSearchParams(window.location.search).get('ref');
+    if (refParam && /^REF-[A-F0-9]{6}$/i.test(refParam.trim())) {
+      localStorage.setItem('u27_ref', refParam.trim().toUpperCase());
+    }
+  } catch { /* ignore */ }
+
   // Subtle right-click deterrence on watermarked preview images (layered over baked server-side watermarks)
   document.addEventListener('contextmenu', (e) => {
     if (e.target.closest('.protected-img, #cardCanvas')) {
@@ -991,7 +992,6 @@ async function init() {
   syncStudioPackButton();
   renderCanvas();
   initFreeStickerFlow();
-  updateCalculator();
 
   // Studio events
   $('#styleSelect').addEventListener('change', (e) => {
@@ -1010,27 +1010,6 @@ async function init() {
   $('#addStudioPackBtn').addEventListener('click', () => addToCart(state.studioPackId, true));
   $('#addMegaFromCalBtn').addEventListener('click', () => addToCart('pack-mega', true));
 
-  // Estimator events
-  ['#visitorsRange', '#convRange', '#avgPriceRange', '#bulkCountRange', '#feeRange'].forEach((sel) => {
-    $(sel).addEventListener('input', () => {
-      $$('.preset-btn').forEach((b) => b.classList.remove('active'));
-      updateCalculator();
-    });
-  });
-  $$('.preset-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const p = CALC_PRESETS[btn.dataset.preset];
-      if (!p) return;
-      $('#visitorsRange').value = p.visitors;
-      $('#convRange').value = p.conv;
-      $('#avgPriceRange').value = p.avgPrice;
-      $('#bulkCountRange').value = p.bulk;
-      $('#feeRange').value = p.fee;
-      $$('.preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      updateCalculator();
-    });
-  });
-
   // Nav & Overlay events
   $('#authBtn').addEventListener('click', async () => {
     if (state.user) {
@@ -1045,7 +1024,7 @@ async function init() {
   $('#openCartBtn').addEventListener('click', openCartDrawer);
   $('#closeCartBtn').addEventListener('click', closeAllOverlays);
   $('#backdrop').addEventListener('click', closeAllOverlays);
-  $('#checkoutBtn').addEventListener('click', startCheckout);
+  $('#checkoutBtn').addEventListener('click', () => startCheckout(null));
   $$('[data-close-modal]').forEach((btn) => btn.addEventListener('click', closeAllOverlays));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllOverlays(); });
 }

@@ -310,12 +310,37 @@ app.get('/api/me', requireAuth, async (req, res) => {
       };
     }
 
+    // Per-user deterministic referral code (anti-abuse: only rewards when a distinct person claims/buys)
+    const refCode = 'REF-' + blindHash('ref', req.user.uid).slice(0, 6).toUpperCase();
+    const refDoc = await db.collection('referrals').doc(refCode).get();
+    if (!refDoc.exists) {
+      await db.collection('referrals').doc(refCode).set({
+        code: refCode,
+        ownerId: req.user.uid,
+        ownerEmailHash: blindHash('email', canonicalizeEmail(req.user.email) || req.user.email),
+        count: 0,
+        createdAt: FieldValue.serverTimestamp()
+      });
+    }
+    const refData = refDoc.exists ? refDoc.data() : { count: 0 };
+    const refUnlocked = Number(refData.count || 0) >= 1;
+    const bonusToken = refUnlocked ? signDownloadToken(`ref:${refCode}`, req.user.uid, 900) : null;
+
     res.json({
       uid: req.user.uid,
       email: req.user.email,
       name: req.user.name,
       isAdmin: req.user.isAdmin,
-      freeSticker
+      freeSticker,
+      referral: {
+        code: refCode,
+        shareUrl: `https://utsav27.cloud.run/?ref=${refCode}`,
+        count: Number(refData.count || 0),
+        bonusStickerUnlocked: refUnlocked,
+        bonusDownloadUrl: refUnlocked
+          ? `/api/referral/download?token=${encodeURIComponent(bonusToken)}&code=${encodeURIComponent(refCode)}`
+          : null
+      }
     });
   } catch (err) {
     console.error('/api/me error:', err.message);
@@ -773,7 +798,7 @@ app.post('/api/admin/orders/:orderId/decision', requireAuth, requireAdmin, async
 
 // Strict Free 1-Sticker-Per-Person Claim (validates logged-in email, typed email, phone, and device via HMAC blind indexes)
 app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) => {
-  const { email, phone, deviceId, shareChannel, sharedConfirmed, consentAccepted } = req.body || {};
+  const { email, phone, deviceId, shareChannel, sharedConfirmed, consentAccepted, refCode } = req.body || {};
 
   if (!sharedConfirmed) {
     return res.status(400).json({ error: 'Please share Utsav ’27 first and confirm before claiming.' });
@@ -786,6 +811,9 @@ app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) 
   const canonInputEmail = canonicalizeEmail(email);
   const normPhone = normalizePhone(phone);
   const cleanDevice = String(deviceId || '').trim();
+  const cleanRef = /^REF-[A-F0-9]{6}$/.test(String(refCode || '').trim().toUpperCase())
+    ? String(refCode).trim().toUpperCase()
+    : '';
 
   if (!canonInputEmail) {
     return res.status(400).json({ error: 'Enter a valid email address.' });
@@ -808,7 +836,6 @@ app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) 
     { key: blindHash('phone', normPhone), kind: 'phone' },
     { key: blindHash('device', cleanDevice), kind: 'device' }
   ];
-  // Deduplicate keys (e.g., when typed email === Google email)
   const uniqueLocks = [];
   const seenKeys = new Set();
   for (const l of lockSpecs) {
@@ -820,6 +847,7 @@ app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) 
 
   const claimId = 'STK-' + crypto.randomBytes(5).toString('hex').toUpperCase();
   const claimRef = db.collection('stickerClaims').doc(claimId);
+  const refDocRef = cleanRef ? db.collection('referrals').doc(cleanRef) : null;
 
   try {
     await db.runTransaction(async (tx) => {
@@ -833,6 +861,21 @@ app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) 
         );
         e.status = 409;
         throw e;
+      }
+
+      // Check referral doc before writing
+      let validReferrer = false;
+      if (refDocRef) {
+        const refSnap = await tx.get(refDocRef);
+        if (refSnap.exists) {
+          const rd = refSnap.data();
+          const authHash = blindHash('email', canonAuthEmail);
+          const inputHash = blindHash('email', canonInputEmail);
+          // Block self-referrals strictly
+          if (rd.ownerId !== req.user.uid && rd.ownerEmailHash !== authHash && rd.ownerEmailHash !== inputHash) {
+            validReferrer = true;
+          }
+        }
       }
 
       for (const l of uniqueLocks) {
@@ -850,8 +893,16 @@ app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) 
         inputEmailMasked: maskEmail(canonInputEmail),
         phoneMasked: maskPhone(normPhone),
         shareChannel: channel,
+        referredBy: validReferrer ? cleanRef : '',
         createdAt: FieldValue.serverTimestamp()
       });
+
+      if (validReferrer && refDocRef) {
+        tx.update(refDocRef, {
+          count: FieldValue.increment(1),
+          lastReferredAt: FieldValue.serverTimestamp()
+        });
+      }
     });
 
     const token = signDownloadToken(`sticker:${claimId}`, req.user.uid, 900);
@@ -862,6 +913,33 @@ app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) 
     });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message || 'Could not process free sticker claim.' });
+  }
+});
+
+// Protected download of the 1 exclusive referral bonus sticker (auto-rickshaw 512x512 transparent PNG)
+app.get('/api/referral/download', downloadLimiter, async (req, res) => {
+  const code = String(req.query.code || '').trim().toUpperCase();
+  const token = String(req.query.token || '');
+  if (!/^REF-[A-F0-9]{6}$/.test(code) || !token) {
+    return res.status(403).json({ error: 'Invalid referral sticker link.' });
+  }
+  try {
+    const snap = await db.collection('referrals').doc(code).get();
+    if (!snap.exists) return res.status(404).json({ error: 'Referral not found.' });
+    const rd = snap.data();
+    if (Number(rd.count || 0) < 1) {
+      return res.status(403).json({ error: 'Refer at least 1 friend to unlock this bonus sticker.' });
+    }
+    if (!verifyDownloadToken(`ref:${code}`, rd.ownerId, token)) {
+      return res.status(403).json({ error: 'Download link expired. Sign in to refresh.' });
+    }
+    const bonusPath = path.join(PRIVATE_ASSETS, 'referral-bonus-sticker.png');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', 'attachment; filename="utsav-2027-referral-auto-sticker.png"');
+    res.setHeader('Cache-Control', 'no-store');
+    fs.createReadStream(bonusPath).pipe(res);
+  } catch {
+    res.status(500).json({ error: 'Download failed.' });
   }
 });
 
@@ -938,14 +1016,23 @@ app.get('/api/download/:orderId', downloadLimiter, async (req, res) => {
     });
     archive.pipe(res);
 
-    // Master sticker sheet + transparent standalone sticker
-    const masterStickers = path.join(PRIVATE_ASSETS, 'stickers.jpg');
-    if (fs.existsSync(masterStickers)) {
-      archive.file(masterStickers, { name: 'stickers/whatsapp-sticker-sheet-hd.jpg' });
+    // Master sticker sheets + all 8 standalone transparent 512x512 WhatsApp stickers
+    for (const [srcName, zipName] of [
+      ['stickers.jpg', 'stickers/classic-sticker-sheet-hd.jpg'],
+      ['stickers-festive-hd.jpg', 'stickers/festive-indian-sticker-sheet-hd.jpg'],
+      ['stickers-hustle-hd.jpg', 'stickers/hustle-travel-sticker-sheet-hd.jpg'],
+      ['free-reward-sticker.png', 'stickers/00-firework-burst-512-transparent.png']
+    ]) {
+      const fp = path.join(PRIVATE_ASSETS, srcName);
+      if (fs.existsSync(fp)) archive.file(fp, { name: zipName });
     }
-    const rewardSticker = path.join(PRIVATE_ASSETS, 'free-reward-sticker.png');
-    if (fs.existsSync(rewardSticker)) {
-      archive.file(rewardSticker, { name: 'stickers/firework-sticker-512-transparent.png' });
+    const stickerDir = path.join(PRIVATE_ASSETS, 'stickers');
+    if (fs.existsSync(stickerDir)) {
+      for (const f of fs.readdirSync(stickerDir).sort()) {
+        if (f.endsWith('.png')) {
+          archive.file(path.join(stickerDir, f), { name: `stickers/whatsapp-512-transparent/${f}` });
+        }
+      }
     }
 
     // Per-pack HD master artwork + 2027 Printable Calendar + Resolution Sheet + Vouchers + Emojis + Wallpapers
