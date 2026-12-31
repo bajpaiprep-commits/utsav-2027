@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// Assumed Data Model (Utsav '27 — Backend-Only Firestore Enterprise Database: utsav27-db)
+// All reads and writes are executed exclusively by the trusted Express backend (server.js)
+// via the Firebase Admin SDK after verifying Google Sign-In ID tokens, server-side pricing,
+// UPI UTR uniqueness, and keyed HMAC-SHA256 PII blind-index locks.
+// No browser client reads or writes Firestore directly.
+//
+// Collections:
+//   - /orders/{orderId}: orderId, ownerId, buyerEmailMasked, buyerEmailHash, packIds, packTitles, totalInr, currency, upiId, giftFree, status, utrMasked, utrHash, phoneMasked, phoneHash, createdAt, updatedAt
+//   - /adminOrderMeta/{orderId}: orderId, ownerId, buyerEmail, totalInr, packTitles, status, utr, phone, verifiedBy, rejectionNote, createdAt, updatedAt
+//   - /utrLocks/{utrHash}: orderId, ownerId, createdAt
+//   - /stickerClaims/{claimId}: claimId, ownerId, authEmailMasked, inputEmailMasked, phoneMasked, shareChannel, createdAt
+//   - /stickerLocks/{lockHash}: claimId, kind, createdAt
+//
+// Access Matrix (Browser / Client SDK):
+//   - /orders/{orderId}: get/list/create/update/delete -> NONE (server Admin SDK only)
+//   - /adminOrderMeta/{orderId}: get/list/create/update/delete -> NONE (server Admin SDK only)
+//   - /utrLocks/{utrHash}: get/list/create/update/delete -> NONE (server Admin SDK only)
+//   - /stickerClaims/{claimId}: get/list/create/update/delete -> NONE (server Admin SDK only)
+//   - /stickerLocks/{lockHash}: get/list/create/update/delete -> NONE (server Admin SDK only)
+//   - /{document=**}: get/list/create/update/delete -> NONE (default deny)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /orders/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /adminOrderMeta/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /utrLocks/{utrHash} {
+      allow read, write: if false;
+    }
+
+    match /stickerClaims/{claimId} {
+      allow read, write: if false;
+    }
+
+    match /stickerLocks/{lockHash} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

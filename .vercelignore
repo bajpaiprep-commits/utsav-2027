@@ -1,0 +1,8 @@
+node_modules/
+.git/
+.env*
+private-assets/
+server.js
+package.json
+firestore.rules
+firebase-blueprint.json

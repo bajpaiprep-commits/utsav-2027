@@ -1,76 +1,785 @@
-const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const archiver = require('archiver');
+const QRCode = require('qrcode');
+const { initializeApp, getApps } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 
+const { UPI_CONFIG, ADMIN_EMAILS, PACKS, getPackById, getPublicCatalog } = require('./lib/catalog');
+const {
+  buildCalendar2027HTML,
+  buildTrackerHTML,
+  buildGiftCouponsHTML,
+  buildEmojiSheetSVG,
+  buildWallpaperSVG
+} = require('./lib/generators');
+const {
+  canonicalizeEmail,
+  normalizePhone,
+  validateUtr,
+  blindHash,
+  maskEmail,
+  maskPhone,
+  signDownloadToken,
+  verifyDownloadToken,
+  verifyRazorpayWebhook
+} = require('./lib/security');
+
+const ROOT = __dirname;
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const PRIVATE_ASSETS = path.join(ROOT, 'private-assets');
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
-const ROOT = __dirname;
 
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
-  '.woff2': 'font/woff2'
-};
+// Load Firebase config (public Web SDK keys + named DB ID)
+const fbConfigPath = path.join(ROOT, 'firebase-applet-config.json');
+if (!fs.existsSync(fbConfigPath)) {
+  console.error('Missing firebase-applet-config.json in project root.');
+  process.exit(1);
+}
+const firebaseConfig = JSON.parse(fs.readFileSync(fbConfigPath, 'utf8'));
 
-const server = http.createServer((req, res) => {
-  const reqUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
-  const pathname = decodeURIComponent(reqUrl.pathname);
+if (!getApps().length) {
+  initializeApp({ projectId: firebaseConfig.projectId });
+}
+const adminAuth = getAuth();
+const db = getFirestore(firebaseConfig.firestoreDatabaseId);
 
-  if (pathname === '/healthz') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, service: 'utsav-2027-storefront' }));
-    return;
-  }
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-  // Prevent path traversal
-  const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  const fullPath = path.resolve(ROOT, relPath);
-  if (!fullPath.startsWith(ROOT + path.sep) && fullPath !== path.join(ROOT, 'index.html')) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Forbidden');
-    return;
-  }
+// Strict security headers (CSP tuned for Firebase Google Sign-In & Google Fonts)
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: [
+          "'self'",
+          'https://www.gstatic.com',
+          'https://apis.google.com',
+          'https://accounts.google.com'
+        ],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.googleusercontent.com'],
+        connectSrc: [
+          "'self'",
+          'https://identitytoolkit.googleapis.com',
+          'https://securetoken.googleapis.com',
+          'https://www.googleapis.com',
+          'https://*.firebaseapp.com'
+        ],
+        frameSrc: [
+          "'self'",
+          `https://${firebaseConfig.authDomain}`,
+          'https://accounts.google.com'
+        ],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'self'"]
+      }
+    },
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    crossOriginResourcePolicy: { policy: 'same-origin' }
+  })
+);
 
-  fs.stat(fullPath, (err, stat) => {
-    if (err || !stat.isFile()) {
-      const fallback = path.join(ROOT, 'index.html');
-      fs.readFile(fallback, (fbErr, data) => {
-        if (fbErr) {
-          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-          res.end('Not Found');
-          return;
-        }
-        res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
-          'X-Content-Type-Options': 'nosniff'
-        });
-        res.end(data);
-      });
-      return;
+// Rate limiters (anti-scraping, anti-brute-force, anti-claim-spam)
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 180,
+  standardHeaders: true,
+  legacyHeaders: false
+});
+const orderLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 25,
+  message: { error: 'Too many order attempts. Please wait a bit before trying again.' }
+});
+const utrLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 15,
+  message: { error: 'Too many UTR submissions. Please wait before retrying.' }
+});
+const claimLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  message: { error: 'Too many free sticker claim attempts from this network.' }
+});
+const downloadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  message: { error: 'Download limit reached temporarily. Try again in a few minutes.' }
+});
+
+app.use('/api', apiLimiter);
+
+// Raw body capture exclusively for optional Razorpay HMAC webhook
+app.post(
+  '/api/webhooks/razorpay',
+  express.raw({ type: 'application/json', limit: '256kb' }),
+  async (req, res) => {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET || '';
+    if (!secret) {
+      return res.status(503).json({ error: 'Razorpay webhook not configured yet.' });
     }
+    const sig = req.get('x-razorpay-signature');
+    if (!verifyRazorpayWebhook(req.body, sig, secret)) {
+      return res.status(401).json({ error: 'Invalid webhook signature.' });
+    }
+    try {
+      const event = JSON.parse(req.body.toString('utf8'));
+      if (event.event === 'payment.captured') {
+        const rawOrderId = String(event.payload?.payment?.entity?.notes?.orderId || '').trim().toUpperCase();
+        const amountPaise = Number(event.payload?.payment?.entity?.amount || 0);
+        if (/^U27-[A-F0-9]{8}$/.test(rawOrderId)) {
+          const ref = db.collection('orders').doc(rawOrderId);
+          const metaRef = db.collection('adminOrderMeta').doc(rawOrderId);
+          await db.runTransaction(async (tx) => {
+            const snap = await tx.get(ref);
+            if (!snap.exists) return;
+            const order = snap.data();
+            if (order.status === 'paid') return;
+            if (amountPaise >= Math.round(order.totalInr * 100)) {
+              const paidUpdate = {
+                status: 'paid',
+                paymentMethod: 'razorpay_webhook',
+                verifiedAt: FieldValue.serverTimestamp(),
+                verifiedBy: 'razorpay_hmac',
+                updatedAt: FieldValue.serverTimestamp()
+              };
+              tx.update(ref, paidUpdate);
+              tx.update(metaRef, paidUpdate);
+            }
+          });
+        }
+      }
+      return res.json({ ok: true });
+    } catch (err) {
+      console.error('Webhook error:', err.message);
+      return res.status(400).json({ error: 'Malformed webhook payload.' });
+    }
+  }
+);
 
-    const ext = path.extname(fullPath).toLowerCase();
-    const contentType = MIME[ext] || 'application/octet-stream';
-    const isAsset = fullPath.includes(path.sep + 'assets' + path.sep);
+app.use(express.json({ limit: '64kb' }));
 
-    res.writeHead(200, {
-      'Content-Type': contentType,
-      'Cache-Control': isAsset ? 'public, max-age=86400' : 'no-cache',
-      'X-Content-Type-Options': 'nosniff'
-    });
-    fs.createReadStream(fullPath).pipe(res);
+// Health check
+app.get('/healthz', (_req, res) => {
+  res.json({ ok: true, service: 'utsav-2027-storefront' });
+});
+
+// Auth middleware (verifies Firebase Google Sign-In ID token strictly on server)
+async function requireAuth(req, res, next) {
+  const header = req.get('authorization') || '';
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    return res.status(401).json({ error: 'Please sign in with Google first.' });
+  }
+  try {
+    const decoded = await adminAuth.verifyIdToken(match[1], true);
+    if (!decoded.email || decoded.email_verified !== true) {
+      return res.status(403).json({ error: 'A verified Google email address is required.' });
+    }
+    req.user = {
+      uid: decoded.uid,
+      email: decoded.email.toLowerCase(),
+      name: String(decoded.name || '').slice(0, 80),
+      isAdmin: ADMIN_EMAILS.includes(decoded.email.toLowerCase())
+    };
+    return next();
+  } catch (err) {
+    return res.status(401).json({ error: 'Invalid or expired sign-in session. Please sign in again.' });
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user || !req.user.isAdmin) {
+    return res.status(403).json({ error: 'Admin access denied.' });
+  }
+  return next();
+}
+
+// Public config & watermarked catalog (no private paths or secrets ever returned)
+app.get('/api/public-config', (_req, res) => {
+  res.json({
+    firebase: {
+      apiKey: firebaseConfig.apiKey,
+      authDomain: firebaseConfig.authDomain,
+      projectId: firebaseConfig.projectId,
+      appId: firebaseConfig.appId,
+      firestoreDatabaseId: firebaseConfig.firestoreDatabaseId
+    },
+    upi: {
+      upiId: UPI_CONFIG.upiId,
+      merchantName: UPI_CONFIG.merchantName,
+      currency: UPI_CONFIG.currency
+    },
+    catalog: getPublicCatalog()
   });
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`Utsav '27 Storefront running at http://localhost:${PORT}`);
+// Current authenticated user status (isAdmin + free sticker claim status)
+app.get('/api/me', requireAuth, async (req, res) => {
+  try {
+    const uidLock = await db.collection('stickerLocks').doc(blindHash('uid', req.user.uid)).get();
+    const claimSnap = await db
+      .collection('stickerClaims')
+      .where('ownerId', '==', req.user.uid)
+      .limit(1)
+      .get();
+
+    let freeSticker = { claimed: uidLock.exists };
+    if (!claimSnap.empty) {
+      const claimDoc = claimSnap.docs[0];
+      const token = signDownloadToken(`sticker:${claimDoc.id}`, req.user.uid, 900);
+      freeSticker = {
+        claimed: true,
+        claimId: claimDoc.id,
+        downloadUrl: `/api/free-sticker/download?token=${encodeURIComponent(token)}&claimId=${encodeURIComponent(claimDoc.id)}`
+      };
+    }
+
+    res.json({
+      uid: req.user.uid,
+      email: req.user.email,
+      name: req.user.name,
+      isAdmin: req.user.isAdmin,
+      freeSticker
+    });
+  } catch (err) {
+    console.error('/api/me error:', err.message);
+    res.status(500).json({ error: 'Could not load account status.' });
+  }
+});
+
+// Create Order (server strictly computes total INR from catalog — never trusts client prices!)
+app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
+  try {
+    const { packIds, giftFree, giftRecipient } = req.body || {};
+    if (!Array.isArray(packIds) || packIds.length === 0 || packIds.length > 10) {
+      return res.status(400).json({ error: 'Select between 1 and 10 valid packs.' });
+    }
+
+    const uniqueIds = [...new Set(packIds.map((id) => String(id)))];
+    const resolvedPacks = uniqueIds.map(getPackById);
+    if (resolvedPacks.some((p) => !p)) {
+      return res.status(400).json({ error: 'One or more selected packs are invalid.' });
+    }
+
+    const totalInr = resolvedPacks.reduce((sum, p) => sum + p.price, 0);
+    const orderId = 'U27-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const note = encodeURIComponent(`${orderId} Utsav27`);
+    const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(UPI_CONFIG.upiId)}&pn=${encodeURIComponent(UPI_CONFIG.merchantName)}&am=${totalInr.toFixed(2)}&cu=INR&tn=${note}`;
+    const qrDataUrl = await QRCode.toDataURL(upiIntentUrl, {
+      width: 280,
+      margin: 1,
+      color: { dark: '#191614', light: '#FFFFFF' }
+    });
+
+    const canonEmail = canonicalizeEmail(req.user.email);
+    const orderDoc = {
+      orderId,
+      ownerId: req.user.uid,
+      buyerEmailMasked: maskEmail(req.user.email),
+      buyerEmailHash: blindHash('email', canonEmail || req.user.email),
+      buyerName: req.user.name,
+      packIds: resolvedPacks.map((p) => p.id),
+      packTitles: resolvedPacks.map((p) => p.title),
+      totalInr,
+      currency: 'INR',
+      upiId: UPI_CONFIG.upiId,
+      giftFree: Boolean(giftFree),
+      giftRecipient: String(giftRecipient || '').trim().slice(0, 80),
+      status: 'awaiting_payment', // awaiting_payment -> pending_verification -> paid | rejected
+      utrMasked: '',
+      utrHash: '',
+      phoneMasked: '',
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    };
+
+    const batch = db.batch();
+    batch.set(db.collection('orders').doc(orderId), orderDoc);
+    // Private admin metadata stored separately so buyers cannot view raw admin fields
+    batch.set(db.collection('adminOrderMeta').doc(orderId), {
+      orderId,
+      ownerId: req.user.uid,
+      buyerEmail: req.user.email,
+      totalInr,
+      packTitles: orderDoc.packTitles,
+      status: 'awaiting_payment',
+      utr: '',
+      phone: '',
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    await batch.commit();
+
+    res.status(201).json({
+      orderId,
+      totalInr,
+      upiId: UPI_CONFIG.upiId,
+      upiIntentUrl,
+      qrDataUrl,
+      status: 'awaiting_payment',
+      packTitles: orderDoc.packTitles
+    });
+  } catch (err) {
+    console.error('POST /api/orders error:', err.message);
+    res.status(500).json({ error: 'Unable to create order right now.' });
+  }
+});
+
+// Submit 12-digit UPI UTR for backend verification (atomic uniqueness check prevents replay!)
+app.post('/api/orders/:orderId/utr', requireAuth, utrLimiter, async (req, res) => {
+  const orderId = String(req.params.orderId || '').trim().toUpperCase();
+  if (!/^U27-[A-F0-9]{8}$/.test(orderId)) {
+    return res.status(400).json({ error: 'Invalid order ID.' });
+  }
+
+  const utr = validateUtr(req.body?.utr);
+  if (!utr) {
+    return res.status(400).json({ error: 'Enter a valid 12-digit UPI UTR / Reference number from GPay, PhonePe, or Paytm.' });
+  }
+
+  const phone = normalizePhone(req.body?.phone);
+  if (!phone) {
+    return res.status(400).json({ error: 'Enter a valid 10-digit Indian mobile number for payment confirmation.' });
+  }
+
+  const utrHash = blindHash('utr', utr);
+  const phoneHash = blindHash('phone', phone);
+  const orderRef = db.collection('orders').doc(orderId);
+  const adminMetaRef = db.collection('adminOrderMeta').doc(orderId);
+  const utrLockRef = db.collection('utrLocks').doc(utrHash);
+
+  try {
+    await db.runTransaction(async (tx) => {
+      const [orderSnap, utrLockSnap] = await Promise.all([
+        tx.get(orderRef),
+        tx.get(utrLockRef)
+      ]);
+      if (!orderSnap.exists) {
+        const e = new Error('Order not found.');
+        e.status = 404;
+        throw e;
+      }
+      const order = orderSnap.data();
+      if (order.ownerId !== req.user.uid) {
+        const e = new Error('You do not own this order.');
+        e.status = 403;
+        throw e;
+      }
+      if (order.status === 'paid') {
+        const e = new Error('Order is already verified and unlocked.');
+        e.status = 409;
+        throw e;
+      }
+      if (utrLockSnap.exists && utrLockSnap.data().orderId !== orderId) {
+        const e = new Error('This 12-digit UTR has already been submitted for another order.');
+        e.status = 409;
+        throw e;
+      }
+
+      tx.set(utrLockRef, {
+        orderId,
+        ownerId: req.user.uid,
+        createdAt: FieldValue.serverTimestamp()
+      });
+      tx.update(orderRef, {
+        status: 'pending_verification',
+        utrMasked: `••••••••${utr.slice(-4)}`,
+        utrHash,
+        phoneMasked: maskPhone(phone),
+        phoneHash,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      tx.update(adminMetaRef, {
+        status: 'pending_verification',
+        utr,
+        phone,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    });
+
+    res.json({
+      orderId,
+      status: 'pending_verification',
+      message: 'UTR received! Your downloads will unlock as soon as payment receipt is verified in our bank statement.'
+    });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'Could not submit UTR.' });
+  }
+});
+
+// List logged-in buyer's own orders (with short-lived signed download links ONLY when status === 'paid')
+app.get('/api/orders/mine', requireAuth, async (req, res) => {
+  try {
+    const snap = await db
+      .collection('orders')
+      .where('ownerId', '==', req.user.uid)
+      .limit(50)
+      .get();
+
+    const orders = snap.docs.map((doc) => {
+      const d = doc.data();
+      const canDownload = d.status === 'paid';
+      const token = canDownload ? signDownloadToken(d.orderId, req.user.uid, 900) : null;
+      return {
+        orderId: d.orderId,
+        packIds: d.packIds,
+        packTitles: d.packTitles,
+        totalInr: d.totalInr,
+        status: d.status,
+        utrMasked: d.utrMasked || '',
+        giftFree: Boolean(d.giftFree),
+        createdAt: d.createdAt?.toDate ? d.createdAt.toDate().toISOString() : null,
+        downloadUrl: canDownload
+          ? `/api/download/${encodeURIComponent(d.orderId)}?token=${encodeURIComponent(token)}`
+          : null,
+        rejectionNote: d.status === 'rejected' ? (d.rejectionNote || '') : ''
+      };
+    });
+
+    orders.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    res.json({ orders });
+  } catch (err) {
+    console.error('GET /api/orders/mine error:', err.message);
+    res.status(500).json({ error: 'Unable to fetch your orders.' });
+  }
+});
+
+// Admin: list pending/verified orders (STRICTLY restricted to verified ADMIN_EMAILS)
+app.get('/api/admin/orders', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const snap = await db.collection('adminOrderMeta').limit(100).get();
+    const orders = snap.docs.map((doc) => {
+      const d = doc.data();
+      return {
+        orderId: d.orderId,
+        buyerEmail: d.buyerEmail,
+        phone: d.phone || '',
+        utr: d.utr || '',
+        totalInr: d.totalInr,
+        packTitles: d.packTitles || [],
+        status: d.status,
+        verifiedBy: d.verifiedBy || '',
+        rejectionNote: d.rejectionNote || '',
+        createdAt: d.createdAt?.toDate ? d.createdAt.toDate().toISOString() : null
+      };
+    });
+    orders.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    res.json({ orders });
+  } catch (err) {
+    console.error('GET /api/admin/orders error:', err.message);
+    res.status(500).json({ error: 'Unable to load admin orders.' });
+  }
+});
+
+// Admin: approve or reject UTR payment verification
+app.post('/api/admin/orders/:orderId/decision', requireAuth, requireAdmin, async (req, res) => {
+  const orderId = String(req.params.orderId || '').trim().toUpperCase();
+  const decision = String(req.body?.decision || '');
+  const note = String(req.body?.note || '').trim().slice(0, 200);
+  if (!/^U27-[A-F0-9]{8}$/.test(orderId) || !['approve', 'reject'].includes(decision)) {
+    return res.status(400).json({ error: 'Invalid orderId or decision.' });
+  }
+
+  const nextStatus = decision === 'approve' ? 'paid' : 'rejected';
+  const orderRef = db.collection('orders').doc(orderId);
+  const adminMetaRef = db.collection('adminOrderMeta').doc(orderId);
+
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(orderRef);
+      if (!snap.exists) {
+        const e = new Error('Order not found.');
+        e.status = 404;
+        throw e;
+      }
+      const updatePayload = {
+        status: nextStatus,
+        verifiedBy: req.user.email,
+        verifiedAt: FieldValue.serverTimestamp(),
+        rejectionNote: decision === 'reject' ? note : '',
+        updatedAt: FieldValue.serverTimestamp()
+      };
+      tx.update(orderRef, updatePayload);
+      tx.update(adminMetaRef, updatePayload);
+    });
+    res.json({ orderId, status: nextStatus });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'Could not update order.' });
+  }
+});
+
+// Strict Free 1-Sticker-Per-Person Claim (validates logged-in email, typed email, phone, and device via HMAC blind indexes)
+app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) => {
+  const { email, phone, deviceId, shareChannel, sharedConfirmed, consentAccepted } = req.body || {};
+
+  if (!sharedConfirmed) {
+    return res.status(400).json({ error: 'Please share Utsav ’27 first and confirm before claiming.' });
+  }
+  if (!consentAccepted) {
+    return res.status(400).json({ error: 'Please accept the privacy notice (DPDP Act 2023) to verify uniqueness.' });
+  }
+
+  const canonAuthEmail = canonicalizeEmail(req.user.email);
+  const canonInputEmail = canonicalizeEmail(email);
+  const normPhone = normalizePhone(phone);
+  const cleanDevice = String(deviceId || '').trim();
+
+  if (!canonInputEmail) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  if (!normPhone) {
+    return res.status(400).json({ error: 'Enter a valid 10-digit Indian mobile number.' });
+  }
+  if (!/^[a-zA-Z0-9_-]{16,80}$/.test(cleanDevice)) {
+    return res.status(400).json({ error: 'Browser verification token missing. Please reload the page.' });
+  }
+
+  const allowedChannels = new Set(['whatsapp', 'instagram', 'linkedin', 'copy']);
+  const channel = allowedChannels.has(shareChannel) ? shareChannel : 'whatsapp';
+
+  // Unified blind hashes defeat multiple emails/phones belonging to the same person
+  const lockSpecs = [
+    { key: blindHash('uid', req.user.uid), kind: 'account' },
+    { key: blindHash('email', canonAuthEmail), kind: 'google_email' },
+    { key: blindHash('email', canonInputEmail), kind: 'email' },
+    { key: blindHash('phone', normPhone), kind: 'phone' },
+    { key: blindHash('device', cleanDevice), kind: 'device' }
+  ];
+  // Deduplicate keys (e.g., when typed email === Google email)
+  const uniqueLocks = [];
+  const seenKeys = new Set();
+  for (const l of lockSpecs) {
+    if (!seenKeys.has(l.key)) {
+      seenKeys.add(l.key);
+      uniqueLocks.push(l);
+    }
+  }
+
+  const claimId = 'STK-' + crypto.randomBytes(5).toString('hex').toUpperCase();
+  const claimRef = db.collection('stickerClaims').doc(claimId);
+
+  try {
+    await db.runTransaction(async (tx) => {
+      const snaps = await Promise.all(
+        uniqueLocks.map((l) => tx.get(db.collection('stickerLocks').doc(l.key)))
+      );
+      const conflictIdx = snaps.findIndex((s) => s.exists);
+      if (conflictIdx !== -1) {
+        const e = new Error(
+          `Free sticker already claimed by this person (matched ${uniqueLocks[conflictIdx].kind.replace('_', ' ')}). Strictly 1 free sticker per person.`
+        );
+        e.status = 409;
+        throw e;
+      }
+
+      for (const l of uniqueLocks) {
+        tx.set(db.collection('stickerLocks').doc(l.key), {
+          claimId,
+          kind: l.kind,
+          createdAt: FieldValue.serverTimestamp()
+        });
+      }
+
+      tx.set(claimRef, {
+        claimId,
+        ownerId: req.user.uid,
+        authEmailMasked: maskEmail(canonAuthEmail),
+        inputEmailMasked: maskEmail(canonInputEmail),
+        phoneMasked: maskPhone(normPhone),
+        shareChannel: channel,
+        createdAt: FieldValue.serverTimestamp()
+      });
+    });
+
+    const token = signDownloadToken(`sticker:${claimId}`, req.user.uid, 900);
+    res.status(201).json({
+      claimId,
+      message: 'Verified! Your 1 free 2027 WhatsApp sticker (512×512 transparent PNG) is unlocked.',
+      downloadUrl: `/api/free-sticker/download?token=${encodeURIComponent(token)}&claimId=${encodeURIComponent(claimId)}`
+    });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'Could not process free sticker claim.' });
+  }
+});
+
+// Protected download of the 1 free standalone transparent sticker PNG
+app.get('/api/free-sticker/download', downloadLimiter, async (req, res) => {
+  const claimId = String(req.query.claimId || '');
+  const token = String(req.query.token || '');
+  if (!/^STK-[A-F0-9]{10}$/.test(claimId) || !token) {
+    return res.status(403).json({ error: 'Invalid sticker download link.' });
+  }
+  try {
+    const snap = await db.collection('stickerClaims').doc(claimId).get();
+    if (!snap.exists) return res.status(404).json({ error: 'Claim not found.' });
+    const claim = snap.data();
+    if (!verifyDownloadToken(`sticker:${claimId}`, claim.ownerId, token)) {
+      return res.status(403).json({ error: 'Download link expired. Sign in to refresh your link.' });
+    }
+    const stickerPath = path.join(PRIVATE_ASSETS, 'free-reward-sticker.png');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', 'attachment; filename="utsav-2027-free-sticker.png"');
+    res.setHeader('Cache-Control', 'no-store');
+    fs.createReadStream(stickerPath).pipe(res);
+  } catch (err) {
+    res.status(500).json({ error: 'Download failed.' });
+  }
+});
+
+// Protected download vault for PAID orders ONLY (streams clean HD ZIP straight from private-assets/)
+app.get('/api/download/:orderId', downloadLimiter, async (req, res) => {
+  const orderId = String(req.params.orderId || '').trim().toUpperCase();
+  const token = String(req.query.token || '');
+  if (!/^U27-[A-F0-9]{8}$/.test(orderId) || !token) {
+    return res.status(403).json({ error: 'Invalid or missing download token.' });
+  }
+
+  try {
+    const snap = await db.collection('orders').doc(orderId).get();
+    if (!snap.exists) return res.status(404).json({ error: 'Order not found.' });
+    const order = snap.data();
+
+    // STRICT server-side verification gate
+    if (order.status !== 'paid') {
+      return res.status(402).json({ error: 'Payment not yet verified. Downloads remain locked.' });
+    }
+    if (!verifyDownloadToken(orderId, order.ownerId, token)) {
+      return res.status(403).json({ error: 'Download link expired. Open My Downloads to refresh.' });
+    }
+
+    const metaSnap = await db.collection('adminOrderMeta').doc(orderId).get();
+    const buyerEmail = metaSnap.exists ? metaSnap.data().buyerEmail : order.buyerEmailMasked;
+
+    // Expand Mega Bundle & Bulk License to include ALL 5 age packs
+    const baseIds = new Set(order.packIds || []);
+    const expanded = [];
+    if (baseIds.has('pack-mega') || baseIds.has('pack-bulk')) {
+      for (const p of PACKS) {
+        if (!expanded.some((x) => x.id === p.id)) expanded.push(p);
+      }
+    } else {
+      for (const id of baseIds) {
+        const p = getPackById(id);
+        if (p) expanded.push(p);
+      }
+    }
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="utsav-2027-${orderId}.zip"`);
+    res.setHeader('Cache-Control', 'no-store');
+
+    const archive = archiver('zip', { zlib: { level: 6 } });
+    archive.on('error', (err) => {
+      console.error('Archive error:', err.message);
+      if (!res.headersSent) res.status(500).end();
+    });
+    archive.pipe(res);
+
+    // Master sticker sheet + transparent standalone sticker
+    const masterStickers = path.join(PRIVATE_ASSETS, 'stickers.jpg');
+    if (fs.existsSync(masterStickers)) {
+      archive.file(masterStickers, { name: 'stickers/whatsapp-sticker-sheet-hd.jpg' });
+    }
+    const rewardSticker = path.join(PRIVATE_ASSETS, 'free-reward-sticker.png');
+    if (fs.existsSync(rewardSticker)) {
+      archive.file(rewardSticker, { name: 'stickers/firework-sticker-512-transparent.png' });
+    }
+
+    // Per-pack HD master artwork + 2027 Printable Calendar + Resolution Sheet + Vouchers + Emojis + Wallpapers
+    for (const pack of expanded) {
+      const folder = pack.id;
+      const artPath = path.join(PRIVATE_ASSETS, pack.masterFile);
+      if (fs.existsSync(artPath)) {
+        archive.file(artPath, { name: `${folder}/${pack.id}-greeting-card-hd.jpg` });
+      }
+      archive.append(buildCalendar2027HTML(pack, buyerEmail), {
+        name: `${folder}/2027-printable-calendar.html`
+      });
+      archive.append(buildTrackerHTML(pack, buyerEmail), {
+        name: `${folder}/2027-resolution-tracker.html`
+      });
+      archive.append(buildGiftCouponsHTML(pack), {
+        name: `${folder}/2027-gift-coupons.html`
+      });
+      archive.append(buildEmojiSheetSVG(pack), {
+        name: `${folder}/2027-custom-emojis.svg`
+      });
+      archive.append(buildWallpaperSVG(pack, 'phone'), {
+        name: `${folder}/wallpaper-phone-1080x1920.svg`
+      });
+      archive.append(buildWallpaperSVG(pack, 'desktop'), {
+        name: `${folder}/wallpaper-desktop-1920x1080.svg`
+      });
+    }
+
+    const licenseText = [
+      "UTSAV '27 — VERIFIED LICENSE & RECEIPT",
+      `Order ID: ${orderId}`,
+      `Status: PAID & VERIFIED`,
+      `Amount: INR ${order.totalInr}`,
+      `Packs: ${(order.packTitles || []).join(', ')}`,
+      `Licensed To: ${buyerEmail}`,
+      `Buy 1, Gift 1 Free: ${order.giftFree ? `Yes (${order.giftRecipient || '1 Bonus Personal Copy'})` : 'No'}`,
+      '',
+      'CONTENTS INCLUDED:',
+      '- Clean unwatermarked HD greeting card artwork',
+      '- Full 12-month Jan-Dec 2027 Printable A4 Landscape Calendar (for every pack!)',
+      '- 1-Page tailored 2027 resolution/wealth tracker',
+      '- 4 printable couple/bestie/team gift coupons',
+      '- Custom emoji suite SVG & WhatsApp/Telegram sticker sheet',
+      '- HD Phone (1080x1920) & Desktop (1920x1080) 2027 wallpapers',
+      '',
+      baseIds.has('pack-bulk')
+        ? 'COMMERCIAL BULK LICENSE: Approved for 25-50 team, gym, college, or client greetings.'
+        : 'PERSONAL LICENSE: Share freely as personal greetings; redistribution or resale prohibited.'
+    ].join('\n');
+
+    archive.append(licenseText, { name: 'LICENSE_AND_RECEIPT.txt' });
+    await archive.finalize();
+  } catch (err) {
+    console.error('GET /api/download error:', err.message);
+    if (!res.headersSent) res.status(500).json({ error: 'Unable to build download bundle.' });
+  }
+});
+
+// Serve ONLY public watermarked assets & frontend files
+app.use(
+  '/assets',
+  express.static(path.join(PUBLIC_DIR, 'assets'), {
+    maxAge: '1d',
+    dotfiles: 'deny',
+    index: false
+  })
+);
+app.use(
+  express.static(PUBLIC_DIR, {
+    maxAge: 0,
+    dotfiles: 'deny'
+  })
+);
+
+// Express 5 wildcard SPA fallback
+app.use((req, res) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'API route not found.' });
+  }
+  return res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+});
+
+app.listen(PORT, HOST, () => {
+  console.log(`Utsav '27 Hardened Storefront running at http://localhost:${PORT}`);
 });

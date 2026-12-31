@@ -1,12 +1,20 @@
 {
   "name": "utsav-2027-storefront",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Age-segmented digital New Year 2027 pack storefront with live card customizer, instant ZIP fulfillment, viral sharing hooks, profit estimator, and 7-day sprint playbook.",
+  "description": "Hardened Utsav '27 digital New Year 2027 pack storefront with Firebase Auth, Firestore Enterprise, srijanbajpai24@ybl UPI UTR verification, admin approval, PII-deduped 1 free sticker claim, and protected HD download vault.",
   "scripts": {
     "start": "node server.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
+  },
+  "dependencies": {
+    "archiver": "^8.0.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "firebase-admin": "^14.7.0",
+    "helmet": "^9.0.0",
+    "qrcode": "^1.5.4"
   }
 }

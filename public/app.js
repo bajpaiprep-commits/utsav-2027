@@ -1,0 +1,875 @@
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged
+} from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+const formatINR = (num) => '₹' + Math.round(num).toLocaleString('en-IN');
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function showToast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+// Persistent device token (used purely as a server-hashed anti-abuse lock for 1 free sticker per person)
+function getOrCreateDeviceId() {
+  try {
+    let id = localStorage.getItem('u27_dev_id');
+    if (!id || id.length < 16) {
+      const bytes = new Uint8Array(18);
+      crypto.getRandomValues(bytes);
+      id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('u27_dev_id', id);
+    }
+    return id;
+  } catch {
+    return 'fallback-' + Math.random().toString(36).slice(2, 18);
+  }
+}
+
+const state = {
+  packs: [],
+  upi: { upiId: 'srijanbajpai24@ybl', merchantName: 'Utsav 27 Studio' },
+  filter: 'all',
+  cart: [],
+  giftFree: true,
+  giftRecipient: '',
+  ratio: '1:1',
+  studioPackId: 'pack-20-25',
+  images: {},
+  auth: null,
+  user: null,
+  isAdmin: false,
+  sharedChannel: '',
+  deviceId: getOrCreateDeviceId()
+};
+
+const CALC_PRESETS = {
+  organic: { visitors: 5000, conv: 4, avgPrice: 99, bulk: 20, fee: 0 },
+  viral: { visitors: 20000, conv: 3.5, avgPrice: 129, bulk: 45, fee: 0 },
+  b2b: { visitors: 12000, conv: 4.5, avgPrice: 149, bulk: 90, fee: 0 }
+};
+
+async function apiFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (state.user) {
+    const idToken = await state.user.getIdToken();
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(url, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+/* ── Firebase Auth (Google Sign-In via signInWithPopup ONLY) ── */
+function ensureLocalhostForAuth() {
+  const u = new URL(window.location.href);
+  if (u.hostname === '127.0.0.1') {
+    u.hostname = 'localhost';
+    window.location.replace(u.toString());
+    return true;
+  }
+  return false;
+}
+
+async function promptGoogleSignIn() {
+  if (!state.auth) {
+    showToast('Authentication is still initializing. Please wait a second.');
+    return null;
+  }
+  if (ensureLocalhostForAuth()) return null;
+
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const cred = await signInWithPopup(state.auth, provider);
+    showToast(`Signed in as ${cred.user.email}`);
+    return cred.user;
+  } catch (err) {
+    const code = err?.code || '';
+    if (
+      window.self !== window.top ||
+      ['auth/popup-blocked', 'auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/unauthorized-domain'].includes(code)
+    ) {
+      const box = $('#claimResult');
+      if (box) {
+        box.style.display = 'block';
+        box.className = 'claim-result err';
+        box.innerHTML = `Sign-in popup could not complete (${escapeHtml(code || 'blocked')}). <a class="inline-browser-fallback" href="${escapeHtml(window.location.href)}" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a>`;
+      }
+      showToast('Open the app in a full browser tab to sign in with Google.');
+    } else {
+      showToast(err.message || 'Google Sign-In failed.');
+    }
+    return null;
+  }
+}
+
+async function refreshAccountStatus() {
+  if (!state.user) {
+    state.isAdmin = false;
+    $('#authBtn').textContent = 'Sign in';
+    $('#myOrdersBtn').style.display = 'none';
+    $('#adminBtn').style.display = 'none';
+    $('#claimSubmitBtn').textContent = 'Sign in & Claim 1 Free Sticker';
+    return;
+  }
+
+  $('#authBtn').textContent = state.user.email.split('@')[0].slice(0, 12) + ' · Out';
+  $('#myOrdersBtn').style.display = 'inline-flex';
+  if (!$('#claimEmail').value) $('#claimEmail').value = state.user.email || '';
+  $('#claimSubmitBtn').textContent = 'Claim 1 Free Sticker';
+
+  try {
+    const me = await apiFetch('/api/me');
+    state.isAdmin = Boolean(me.isAdmin);
+    $('#adminBtn').style.display = state.isAdmin ? 'inline-flex' : 'none';
+    if (me.freeSticker?.claimed && me.freeSticker.downloadUrl) {
+      const box = $('#claimResult');
+      box.style.display = 'block';
+      box.className = 'claim-result ok';
+      box.innerHTML = `
+        <strong>Already unlocked for your account!</strong><br/>
+        <a class="btn btn-primary btn-sm" style="margin-top:8px;" href="${escapeHtml(me.freeSticker.downloadUrl)}">Download Your 1 Free Sticker PNG</a>
+      `;
+    }
+  } catch (err) {
+    console.warn('Account status error:', err.message);
+  }
+}
+
+/* ── Catalog ── */
+function renderCatalog() {
+  const grid = $('#packGrid');
+  const filtered = state.filter === 'all'
+    ? state.packs
+    : state.packs.filter((p) => p.category === state.filter);
+
+  grid.innerHTML = filtered.map((pack) => `
+    <article class="pack-card ${pack.featured && state.filter === 'all' ? 'featured' : ''}" data-pack-id="${pack.id}">
+      <div class="pack-media protected-wrap">
+        <img class="protected-img" src="${pack.previewImage}" alt="${escapeHtml(pack.title)} watermarked preview" draggable="false" />
+        ${pack.badge ? `<span class="pack-tag ${pack.badgeClass}">${escapeHtml(pack.badge)}</span>` : ''}
+      </div>
+      <div class="pack-body">
+        <div class="pack-meta">
+          <span class="pack-age">${escapeHtml(pack.age)} · ${escapeHtml(pack.rangeNote)}</span>
+          <span class="pack-price tabular"><s>${formatINR(pack.mrp)}</s>${formatINR(pack.price)}</span>
+        </div>
+        <h3 class="pack-title">${escapeHtml(pack.title)}</h3>
+        <p class="pack-vibe">${escapeHtml(pack.vibe)}</p>
+        <ul class="pack-list">
+          ${pack.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+        </ul>
+        <div class="pack-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-add-pack="${pack.id}">Buy · ${formatINR(pack.price)}</button>
+          <button class="btn btn-outline btn-sm" type="button" data-preview-pack="${pack.id}">Preview</button>
+        </div>
+      </div>
+    </article>
+  `).join('');
+
+  grid.querySelectorAll('[data-add-pack]').forEach((btn) => {
+    btn.addEventListener('click', () => addToCart(btn.dataset.addPack, true));
+  });
+  grid.querySelectorAll('[data-preview-pack]').forEach((btn) => {
+    btn.addEventListener('click', () => openPreviewModal(btn.dataset.previewPack));
+  });
+}
+
+function initFilters() {
+  $$('.filter-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      state.filter = tab.dataset.filter;
+      $$('.filter-tab').forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      renderCatalog();
+    });
+  });
+}
+
+/* ── 2027 Printable Calendar Preview Grid ── */
+function renderCalendarPeek() {
+  const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const HL = new Set(['0-1', '0-26', '2-8', '3-22', '7-15', '8-5', '9-2', '9-10', '10-14', '11-25', '11-31']);
+  const grid = $('#calMiniGrid');
+  grid.innerHTML = MONTH_NAMES.map((m, mIdx) => {
+    const first = new Date(2027, mIdx, 1).getDay();
+    const total = new Date(2027, mIdx + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < first; i++) cells.push('<span></span>');
+    for (let d = 1; d <= total; d++) {
+      cells.push(`<span class="${HL.has(`${mIdx}-${d}`) ? 'hl' : ''}">${d}</span>`);
+    }
+    return `
+      <div class="cal-mini-month">
+        <h4>${m} 2027 <span>${String(mIdx + 1).padStart(2, '0')}</span></h4>
+        <div class="cal-mini-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
+        <div class="cal-mini-days">${cells.join('')}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+/* ── Cart Drawer ── */
+function addToCart(packId, openDrawer = false) {
+  const pack = state.packs.find((p) => p.id === packId);
+  if (!pack) return;
+  if (!state.cart.includes(packId)) state.cart.push(packId);
+  updateCartUI();
+  showToast(`Added ${pack.title} (${formatINR(pack.price)})`);
+  if (openDrawer) openCartDrawer();
+}
+
+function removeFromCart(packId) {
+  state.cart = state.cart.filter((id) => id !== packId);
+  updateCartUI();
+}
+
+function getCartSubtotal() {
+  return state.cart.reduce((sum, id) => {
+    const p = state.packs.find((x) => x.id === id);
+    return sum + (p ? p.price : 0);
+  }, 0);
+}
+
+function updateCartUI() {
+  $('#cartCount').textContent = String(state.cart.length);
+  const body = $('#cartBody');
+  const subtotal = getCartSubtotal();
+
+  if (state.cart.length === 0) {
+    body.innerHTML = `<div class="cart-empty"><p>Your bag is empty. Pick any 2027 pack (every pack includes the full 12-month 2027 calendar!).</p></div>`;
+  } else {
+    body.innerHTML = `
+      ${state.cart.map((id) => {
+        const p = state.packs.find((x) => x.id === id);
+        if (!p) return '';
+        return `
+          <div class="cart-item">
+            <img class="protected-img" src="${p.previewImage}" alt="${escapeHtml(p.title)}" draggable="false" />
+            <div>
+              <strong>${escapeHtml(p.title)}</strong>
+              <small>${escapeHtml(p.age)} · + 2027 Calendar</small>
+              <div><button class="cart-remove" type="button" data-remove="${p.id}">Remove</button></div>
+            </div>
+            <strong class="tabular">${formatINR(p.price)}</strong>
+          </div>
+        `;
+      }).join('')}
+      <div class="cart-gift-box">
+        <label style="display:flex; gap:10px; align-items:flex-start; cursor:pointer; font-size:13px;">
+          <input id="giftFreeCheckbox" type="checkbox" ${state.giftFree ? 'checked' : ''} style="margin-top:3px;" />
+          <span><strong style="color:var(--forest);">Buy 1, Gift 1 Free (₹0)</strong><br/>Include a bonus personal copy to share.</span>
+        </label>
+        ${state.giftFree ? `<input id="giftRecipientInput" type="text" placeholder="Friend's name (optional)" value="${escapeHtml(state.giftRecipient)}" style="margin-top:8px; width:100%; padding:8px 10px; border-radius:6px; border:1px solid rgba(31,74,59,0.25); background:#fff; font-size:13px;" />` : ''}
+      </div>
+    `;
+    body.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => removeFromCart(b.dataset.remove)));
+    $('#giftFreeCheckbox')?.addEventListener('change', (e) => { state.giftFree = e.target.checked; updateCartUI(); });
+    $('#giftRecipientInput')?.addEventListener('input', (e) => { state.giftRecipient = e.target.value; });
+  }
+
+  $('#cartSubtotal').textContent = formatINR(subtotal);
+  $('#cartTotal').textContent = formatINR(subtotal);
+  $('#giftDiscountRow').style.display = state.cart.length > 0 && state.giftFree ? 'flex' : 'none';
+  $('#checkoutBtn').disabled = state.cart.length === 0;
+  $('#checkoutBtn').textContent = state.cart.length > 0
+    ? `Pay ${formatINR(subtotal)} via ${state.upi.upiId}`
+    : 'Select a Pack First';
+}
+
+function openCartDrawer() {
+  closeAllOverlays();
+  $('#backdrop').classList.add('open');
+  $('#cartDrawer').classList.add('open');
+}
+
+function openModal(id) {
+  closeAllOverlays();
+  $('#backdrop').classList.add('open');
+  document.getElementById(id).classList.add('open');
+}
+
+function closeAllOverlays() {
+  $('#backdrop').classList.remove('open');
+  $('#cartDrawer').classList.remove('open');
+  $$('.modal').forEach((m) => m.classList.remove('open'));
+}
+
+/* ── Preview Modal ── */
+function openPreviewModal(packId) {
+  const pack = state.packs.find((p) => p.id === packId);
+  if (!pack) return;
+  $('#previewTitle').textContent = `${pack.title} · ${pack.age}`;
+  $('#previewBody').innerHTML = `
+    <div class="preview-layout">
+      <div>
+        <img class="protected-img" src="${pack.previewImage}" alt="${escapeHtml(pack.title)}" draggable="false" />
+        <p style="font-size:12px; color:var(--accent); font-weight:600; margin:10px 0 0;">
+          Watermarked preview only. Clean HD ZIP unlocks after UPI verification.
+        </p>
+      </div>
+      <div>
+        <p style="margin:0 0 6px; font-size:12.5px; color:var(--accent); font-weight:700; text-transform:uppercase;">${escapeHtml(pack.vibe)}</p>
+        <p class="tabular" style="font-size:28px; font-weight:700; margin:0 0 12px;">
+          ${formatINR(pack.price)} <s style="font-size:15px; color:var(--ink-muted);">${formatINR(pack.mrp)}</s>
+        </p>
+        <ul class="pack-list" style="margin-bottom:14px;">
+          ${pack.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+        </ul>
+        <strong style="font-size:11.5px; text-transform:uppercase; letter-spacing:0.08em; color:var(--ink-muted);">Sample Emoji Set</strong>
+        <div class="emoji-swatches">
+          ${pack.emojis.slice(0, 8).map((em) => `<span class="emoji-chip">${em}</span>`).join('')}
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
+          <button class="btn btn-accent" type="button" id="modalAddBtn">Buy Now — ${formatINR(pack.price)}</button>
+          <button class="btn btn-outline" type="button" id="modalStudioBtn">Preview Card</button>
+        </div>
+      </div>
+    </div>
+  `;
+  $('#modalAddBtn').addEventListener('click', () => addToCart(pack.id, true));
+  $('#modalStudioBtn').addEventListener('click', () => {
+    closeAllOverlays();
+    const mapped = ['pack-18-20', 'pack-20-25', 'pack-25-30', 'pack-30-35', 'pack-35-40'].includes(pack.id) ? pack.id : 'pack-20-25';
+    state.studioPackId = mapped;
+    $('#styleSelect').value = mapped;
+    syncStudioPackButton();
+    renderCanvas();
+    location.hash = '#studio';
+  });
+  openModal('previewModal');
+}
+
+/* ── Watermarked Live Card Studio ── */
+function loadImage(src) {
+  return new Promise((resolve) => {
+    if (state.images[src]) return resolve(state.images[src]);
+    const img = new Image();
+    img.onload = () => { state.images[src] = img; resolve(img); };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function getCanvasSize() {
+  if (state.ratio === '9:16') return { w: 1080, h: 1920, label: '1080 × 1920 px · Story Preview' };
+  if (state.ratio === '16:9') return { w: 1280, h: 720, label: '1280 × 720 px · Banner Preview' };
+  return { w: 1080, h: 1080, label: '1080 × 1080 px · Square Preview' };
+}
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+  const words = String(text || '').split(/\s+/);
+  let line = '';
+  let curY = y;
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? `${line} ${words[i]}` : words[i];
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, x, curY);
+      line = words[i];
+      curY += lineHeight;
+    } else line = test;
+  }
+  if (line) ctx.fillText(line, x, curY);
+  return curY;
+}
+
+async function renderCanvas() {
+  const pack = state.packs.find((p) => p.id === state.studioPackId) || state.packs[1];
+  if (!pack) return;
+  const canvas = $('#cardCanvas');
+  const { w, h, label } = getCanvasSize();
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const t = pack.theme;
+  const pad = Math.round(Math.min(w, h) * 0.042);
+
+  ctx.fillStyle = t.bg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = t.dark ? 'rgba(216,180,103,0.45)' : 'rgba(25,22,20,0.16)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+
+  const img = await loadImage(pack.previewImage);
+  const recipient = $('#recipientInput').value.trim() || 'Dear Friend';
+  const message = $('#messageInput').value.trim() || 'Wishing you a joyful 2027.';
+  const sender = $('#senderInput').value.trim() || 'Warmly';
+
+  if (state.ratio === '16:9') {
+    const artSize = h - pad * 2 - 64;
+    if (img) ctx.drawImage(img, pad + 32, pad + 32, artSize, artSize);
+    const tx = pad + 32 + artSize + 52;
+    ctx.fillStyle = t.accent;
+    ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('HAPPY NEW YEAR', tx, pad + 96);
+    ctx.fillStyle = t.ink;
+    ctx.font = 'italic 400 128px "Instrument Serif", Georgia, serif';
+    ctx.fillText('2027', tx, pad + 218);
+    ctx.fillStyle = t.foil;
+    ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`For ${recipient}`, tx, pad + 276);
+    ctx.fillStyle = t.muted;
+    ctx.font = '400 23px "Plus Jakarta Sans", sans-serif';
+    const ly = wrapText(ctx, message, tx, pad + 334, w - tx - pad - 36, 36);
+    ctx.fillStyle = t.ink;
+    ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`— ${sender}`, tx, Math.min(h - pad - 54, ly + 66));
+  } else {
+    const artSize = state.ratio === '9:16' ? w - pad * 2 - 120 : Math.round(w * 0.48);
+    const artX = (w - artSize) / 2;
+    const artY = state.ratio === '9:16' ? pad + 110 : pad + 44;
+    if (img) ctx.drawImage(img, artX, artY, artSize, artSize);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = t.accent;
+    ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('HAPPY NEW YEAR', w / 2, artY + artSize + 72);
+    ctx.fillStyle = t.ink;
+    ctx.font = `italic 400 ${state.ratio === '9:16' ? 200 : 124}px "Instrument Serif", Georgia, serif`;
+    ctx.fillText('2027', w / 2, artY + artSize + (state.ratio === '9:16' ? 248 : 174));
+    ctx.fillStyle = t.foil;
+    ctx.font = '600 26px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`For ${recipient}`, w / 2, artY + artSize + (state.ratio === '9:16' ? 320 : 226));
+    ctx.fillStyle = t.muted;
+    ctx.font = '400 24px "Plus Jakarta Sans", sans-serif';
+    const ly = wrapText(ctx, message, w / 2, artY + artSize + (state.ratio === '9:16' ? 390 : 276), w - 180, 38);
+    ctx.fillStyle = t.ink;
+    ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`— ${sender}`, w / 2, Math.min(h - pad - 60, ly + 64));
+    ctx.textAlign = 'left';
+  }
+
+  // Always enforce diagonal BUY NOW ribbon on public preview canvas
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-Math.PI / 7);
+  ctx.fillStyle = 'rgba(25,22,20,0.74)';
+  ctx.fillRect(-w, -34, w * 2, 68);
+  ctx.fillStyle = '#faf7f2';
+  ctx.font = '700 28px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`PREVIEW ONLY  •  BUY NOW (${formatINR(pack.price)}) TO UNLOCK HD`, 0, 10);
+  ctx.restore();
+
+  $('#canvasMeta').textContent = label;
+}
+
+function syncStudioPackButton() {
+  const pack = state.packs.find((p) => p.id === state.studioPackId);
+  if (pack) $('#addStudioPackBtn').textContent = `Buy ${pack.title} — ${formatINR(pack.price)}`;
+}
+
+/* ── Real UPI Checkout (srijanbajpai24@ybl + 12-digit UTR Submission) ── */
+async function startCheckout() {
+  if (state.cart.length === 0) return;
+  if (!state.user) {
+    const signed = await promptGoogleSignIn();
+    if (!signed) return;
+  }
+
+  $('#checkoutTitle').textContent = 'Pay via UPI';
+  $('#checkoutBody').innerHTML = `<p style="text-align:center; padding:24px 0; color:var(--ink-muted);">Generating your secure order &amp; UPI QR…</p>`;
+  openModal('checkoutModal');
+
+  try {
+    const order = await apiFetch('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        packIds: state.cart,
+        giftFree: state.giftFree,
+        giftRecipient: state.giftRecipient
+      })
+    });
+
+    $('#checkoutBody').innerHTML = `
+      <div class="qr-box">
+        <img class="upi-qr-img" src="${escapeHtml(order.qrDataUrl)}" alt="UPI QR for ${escapeHtml(order.upiId)}" />
+        <div>
+          <strong class="tabular" style="font-size:24px; display:block;">${formatINR(order.totalInr)}</strong>
+          <span style="font-size:12.5px; color:var(--ink-soft);">UPI: <code>${escapeHtml(order.upiId)}</code></span><br/>
+          <span style="font-size:12px; color:var(--ink-muted);">Order: <strong>${escapeHtml(order.orderId)}</strong></span><br/>
+          <a class="btn btn-outline btn-sm" href="${escapeHtml(order.upiIntentUrl)}" style="margin-top:8px;">Open UPI App</a>
+        </div>
+      </div>
+
+      <div class="demo-note">
+        <strong>Strict Payment Validation:</strong> Pay <strong>${formatINR(order.totalInr)}</strong> to <code>${escapeHtml(order.upiId)}</code>, then submit your <strong>12-digit UTR / Reference No.</strong> below. Downloads remain strictly locked until verified on our backend.
+      </div>
+
+      <form id="utrForm">
+        <div class="field" style="margin-bottom:12px;">
+          <label for="utrInput">12-Digit UPI UTR / Reference Number</label>
+          <input id="utrInput" type="text" inputmode="numeric" pattern="\\d{12}" maxlength="12" placeholder="e.g. 636512345678" required />
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label for="orderPhoneInput">Mobile Number (+91)</label>
+          <input id="orderPhoneInput" type="tel" maxlength="14" placeholder="9876543210" required />
+        </div>
+        <button class="btn btn-accent btn-full btn-lg" type="submit" id="submitUtrBtn">
+          Submit UTR for Verification
+        </button>
+      </form>
+      <div id="utrResult" style="margin-top:12px;"></div>
+    `;
+
+    $('#utrForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('#submitUtrBtn');
+      btn.disabled = true;
+      btn.textContent = 'Submitting…';
+      try {
+        const res = await apiFetch(`/api/orders/${encodeURIComponent(order.orderId)}/utr`, {
+          method: 'POST',
+          body: JSON.stringify({
+            utr: $('#utrInput').value.trim(),
+            phone: $('#orderPhoneInput').value.trim()
+          })
+        });
+        state.cart = [];
+        updateCartUI();
+        $('#checkoutTitle').textContent = 'Payment Submitted';
+        $('#checkoutBody').innerHTML = `
+          <div class="success-banner">
+            <strong>Order ${escapeHtml(res.orderId)} · Pending Verification</strong>
+            <span>${escapeHtml(res.message)}</span>
+          </div>
+          <p style="font-size:13.5px; color:var(--ink-soft);">Check <strong>My Downloads</strong> anytime — the moment we confirm your payment receipt, your clean HD ZIP vault (cards, 12-month 2027 calendar, stickers, emojis &amp; wallpapers) unlocks there automatically.</p>
+          <button class="btn btn-primary btn-full" id="goMyOrdersBtn" type="button">Open My Downloads</button>
+        `;
+        $('#goMyOrdersBtn').addEventListener('click', openMyOrdersModal);
+      } catch (err) {
+        $('#utrResult').innerHTML = `<div class="claim-result err">${escapeHtml(err.message)}</div>`;
+        btn.disabled = false;
+        btn.textContent = 'Submit UTR for Verification';
+      }
+    });
+  } catch (err) {
+    $('#checkoutBody').innerHTML = `<div class="claim-result err">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+/* ── Buyer Downloads Vault ── */
+async function openMyOrdersModal() {
+  if (!state.user) {
+    await promptGoogleSignIn();
+    if (!state.user) return;
+  }
+  $('#ordersBody').innerHTML = '<p style="color:var(--ink-muted);">Loading your orders…</p>';
+  openModal('ordersModal');
+
+  try {
+    const data = await apiFetch('/api/orders/mine');
+    if (!data.orders.length) {
+      $('#ordersBody').innerHTML = '<p style="color:var(--ink-muted);">No orders yet. Pick any 2027 pack to get started.</p>';
+      return;
+    }
+    $('#ordersBody').innerHTML = data.orders.map((o) => `
+      <div class="order-row">
+        <div class="order-row-top">
+          <div>
+            <strong>${escapeHtml(o.orderId)}</strong> · <span class="tabular">${formatINR(o.totalInr)}</span>
+            <div style="font-size:12.5px; color:var(--ink-muted);">${escapeHtml((o.packTitles || []).join(', '))}</div>
+          </div>
+          <span class="status-pill status-${escapeHtml(o.status)}">${escapeHtml(o.status.replace('_', ' '))}</span>
+        </div>
+        ${o.status === 'paid' && o.downloadUrl
+          ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(o.downloadUrl)}">Download Clean HD .ZIP Vault</a>
+             <span style="font-size:11.5px; color:var(--ink-muted); margin-left:8px;">Link valid 15 min</span>`
+          : o.status === 'pending_verification'
+            ? `<span style="font-size:12.5px; color:#7a5815;">Locked — verifying UTR ${escapeHtml(o.utrMasked)} against bank receipt.</span>`
+            : o.status === 'rejected'
+              ? `<span style="font-size:12.5px; color:#9e3118;">Rejected: ${escapeHtml(o.rejectionNote || 'Payment not found.')}</span>`
+              : `<span style="font-size:12.5px; color:var(--ink-muted);">Awaiting UTR submission.</span>`
+        }
+      </div>
+    `).join('');
+  } catch (err) {
+    $('#ordersBody').innerHTML = `<div class="claim-result err">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+/* ── Owner Admin Approval Panel ── */
+async function openAdminModal() {
+  $('#adminBody').innerHTML = '<p style="color:var(--ink-muted);">Loading verification queue…</p>';
+  openModal('adminModal');
+  try {
+    const data = await apiFetch('/api/admin/orders');
+    if (!data.orders.length) {
+      $('#adminBody').innerHTML = '<p style="color:var(--ink-muted);">No orders submitted yet.</p>';
+      return;
+    }
+    $('#adminBody').innerHTML = `
+      <div style="overflow-x:auto;">
+        <table class="admin-table">
+          <thead>
+            <tr><th>Order</th><th>Buyer</th><th>Amount</th><th>UTR / Phone</th><th>Status</th><th>Action</th></tr>
+          </thead>
+          <tbody>
+            ${data.orders.map((o) => `
+              <tr>
+                <td><strong>${escapeHtml(o.orderId)}</strong><br/><small>${escapeHtml((o.packTitles || []).join(', '))}</small></td>
+                <td>${escapeHtml(o.buyerEmail)}</td>
+                <td class="tabular"><strong>${formatINR(o.totalInr)}</strong></td>
+                <td><code>${escapeHtml(o.utr || '—')}</code><br/><small>${escapeHtml(o.phone || '')}</small></td>
+                <td><span class="status-pill status-${escapeHtml(o.status)}">${escapeHtml(o.status.replace('_', ' '))}</span></td>
+                <td>
+                  ${o.status === 'pending_verification' || o.status === 'awaiting_payment'
+                    ? `<button class="btn btn-primary btn-sm" type="button" data-admin-approve="${escapeHtml(o.orderId)}">Approve</button>
+                       <button class="btn btn-ghost btn-sm" type="button" data-admin-reject="${escapeHtml(o.orderId)}">Reject</button>`
+                    : `<small style="color:var(--ink-muted);">${escapeHtml(o.verifiedBy || '—')}</small>`}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+    $('#adminBody').querySelectorAll('[data-admin-approve]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await apiFetch(`/api/admin/orders/${encodeURIComponent(btn.dataset.adminApprove)}/decision`, {
+          method: 'POST',
+          body: JSON.stringify({ decision: 'approve' })
+        });
+        showToast(`Approved ${btn.dataset.adminApprove} — download unlocked!`);
+        openAdminModal();
+      });
+    });
+    $('#adminBody').querySelectorAll('[data-admin-reject]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await apiFetch(`/api/admin/orders/${encodeURIComponent(btn.dataset.adminReject)}/decision`, {
+          method: 'POST',
+          body: JSON.stringify({ decision: 'reject', note: 'UTR not matched in bank statement.' })
+        });
+        showToast(`Rejected ${btn.dataset.adminReject}`);
+        openAdminModal();
+      });
+    });
+  } catch (err) {
+    $('#adminBody').innerHTML = `<div class="claim-result err">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+/* ── Share + Strict 1-Free-Sticker Claim ── */
+function initFreeStickerFlow() {
+  const shareUrl = window.location.origin;
+  const markShared = (channel) => {
+    state.sharedChannel = channel;
+    const st = $('#shareStatus');
+    st.textContent = `Shared via ${channel}! Complete the form below to unlock your 1 free sticker.`;
+    st.classList.add('done');
+  };
+
+  $('#shareWaBtn').addEventListener('click', () => {
+    const text = encodeURIComponent(`Check out Utsav '27 — age-segmented New Year 2027 cards, stickers, emojis & full 12-month calendars starting ₹49: ${shareUrl}`);
+    window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
+    markShared('whatsapp');
+  });
+  $('#shareLiBtn').addEventListener('click', () => {
+    window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`, '_blank', 'noopener,noreferrer');
+    markShared('linkedin');
+  });
+  $('#shareCopyBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(shareUrl); } catch { /* ignore */ }
+    showToast('Store link copied!');
+    markShared('copy');
+  });
+
+  $('#stickerClaimForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const resBox = $('#claimResult');
+    if (!state.sharedChannel) {
+      resBox.style.display = 'block';
+      resBox.className = 'claim-result err';
+      resBox.textContent = 'Please share Utsav ’27 via WhatsApp, LinkedIn, or Copy Link first.';
+      return;
+    }
+    if (!state.user) {
+      const signed = await promptGoogleSignIn();
+      if (!signed) return;
+    }
+
+    const btn = $('#claimSubmitBtn');
+    btn.disabled = true;
+    btn.textContent = 'Validating PII locks…';
+    try {
+      const data = await apiFetch('/api/free-sticker/claim', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: $('#claimEmail').value.trim(),
+          phone: $('#claimPhone').value.trim(),
+          deviceId: state.deviceId,
+          shareChannel: state.sharedChannel,
+          sharedConfirmed: true,
+          consentAccepted: $('#claimConsent').checked
+        })
+      });
+      resBox.style.display = 'block';
+      resBox.className = 'claim-result ok';
+      resBox.innerHTML = `
+        <strong>${escapeHtml(data.message)}</strong><br/>
+        <a class="btn btn-primary btn-sm" style="margin-top:8px;" href="${escapeHtml(data.downloadUrl)}">Download Your 1 Free Sticker PNG</a>
+      `;
+    } catch (err) {
+      resBox.style.display = 'block';
+      resBox.className = 'claim-result err';
+      resBox.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Claim 1 Free Sticker';
+    }
+  });
+}
+
+/* ── Profit Estimator ── */
+function updateCalculator() {
+  const visitors = Number($('#visitorsRange').value);
+  const conv = Number($('#convRange').value);
+  const avgPrice = Number($('#avgPriceRange').value);
+  const bulk = Number($('#bulkCountRange').value);
+  const feePct = Number($('#feeRange').value);
+
+  const soloOrders = Math.round(visitors * (conv / 100));
+  const soloRev = soloOrders * avgPrice;
+  const bulkRev = bulk * 999;
+  const gross = soloRev + bulkRev;
+  const fee = gross * (feePct / 100);
+  const net = gross - fee;
+  const margin = gross > 0 ? (net / gross) * 100 : 0;
+
+  $('#visitorsVal').textContent = visitors.toLocaleString('en-IN');
+  $('#convVal').textContent = conv.toFixed(1) + '%';
+  $('#avgPriceVal').textContent = formatINR(avgPrice);
+  $('#bulkCountVal').textContent = String(bulk);
+  $('#feeVal').textContent = feePct.toFixed(1) + '%';
+  $('#netProfitOut').textContent = formatINR(net);
+  $('#marginOut').textContent = `${margin.toFixed(1)}% margin`;
+  $('#grossOut').textContent = formatINR(gross);
+  $('#feeOut').textContent = formatINR(fee);
+  $('#soloCountLabel').textContent = `Solo Orders (${soloOrders.toLocaleString('en-IN')})`;
+  $('#soloRevOut').textContent = formatINR(soloRev);
+  $('#bulkCountLabel').textContent = `Bulk Orders (${bulk})`;
+  $('#bulkRevOut').textContent = formatINR(bulkRev);
+
+  $('#barSolo').style.width = `${gross > 0 ? ((soloRev * (1 - feePct / 100)) / gross) * 100 : 0}%`;
+  $('#barBulk').style.width = `${gross > 0 ? ((bulkRev * (1 - feePct / 100)) / gross) * 100 : 0}%`;
+  $('#barFee').style.width = `${gross > 0 ? feePct : 0}%`;
+}
+
+/* ── Boot ── */
+async function init() {
+  // Subtle right-click deterrence on watermarked preview images (layered over baked server-side watermarks)
+  document.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('.protected-img, #cardCanvas')) {
+      e.preventDefault();
+      showToast('Preview protected — purchase a pack to unlock clean HD downloads.');
+    }
+  });
+
+  const cfg = await fetch('/api/public-config').then((r) => r.json());
+  state.packs = cfg.catalog;
+  state.upi = cfg.upi;
+
+  // Initialize Firebase Auth
+  const fbApp = initializeApp(cfg.firebase);
+  state.auth = getAuth(fbApp);
+  onAuthStateChanged(state.auth, (user) => {
+    state.user = user;
+    refreshAccountStatus();
+  });
+
+  initFilters();
+  renderCatalog();
+  renderCalendarPeek();
+  updateCartUI();
+  syncStudioPackButton();
+  renderCanvas();
+  initFreeStickerFlow();
+  updateCalculator();
+
+  // Studio events
+  $('#styleSelect').addEventListener('change', (e) => {
+    state.studioPackId = e.target.value;
+    syncStudioPackButton();
+    renderCanvas();
+  });
+  $$('#ratioGroup button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.ratio = btn.dataset.ratio;
+      $$('#ratioGroup button').forEach((b) => b.classList.toggle('active', b === btn));
+      renderCanvas();
+    });
+  });
+  ['#recipientInput', '#messageInput', '#senderInput'].forEach((sel) => $(sel).addEventListener('input', renderCanvas));
+  $('#addStudioPackBtn').addEventListener('click', () => addToCart(state.studioPackId, true));
+  $('#addMegaFromCalBtn').addEventListener('click', () => addToCart('pack-mega', true));
+
+  // Estimator events
+  ['#visitorsRange', '#convRange', '#avgPriceRange', '#bulkCountRange', '#feeRange'].forEach((sel) => {
+    $(sel).addEventListener('input', () => {
+      $$('.preset-btn').forEach((b) => b.classList.remove('active'));
+      updateCalculator();
+    });
+  });
+  $$('.preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = CALC_PRESETS[btn.dataset.preset];
+      if (!p) return;
+      $('#visitorsRange').value = p.visitors;
+      $('#convRange').value = p.conv;
+      $('#avgPriceRange').value = p.avgPrice;
+      $('#bulkCountRange').value = p.bulk;
+      $('#feeRange').value = p.fee;
+      $$('.preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      updateCalculator();
+    });
+  });
+
+  // Nav & Overlay events
+  $('#authBtn').addEventListener('click', async () => {
+    if (state.user) {
+      await signOut(state.auth);
+      showToast('Signed out');
+    } else {
+      await promptGoogleSignIn();
+    }
+  });
+  $('#myOrdersBtn').addEventListener('click', openMyOrdersModal);
+  $('#adminBtn').addEventListener('click', openAdminModal);
+  $('#openCartBtn').addEventListener('click', openCartDrawer);
+  $('#closeCartBtn').addEventListener('click', closeAllOverlays);
+  $('#backdrop').addEventListener('click', closeAllOverlays);
+  $('#checkoutBtn').addEventListener('click', startCheckout);
+  $$('[data-close-modal]').forEach((btn) => btn.addEventListener('click', closeAllOverlays));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllOverlays(); });
+}
+
+init().catch((err) => {
+  console.error('Init failed:', err);
+  showToast('Failed to load storefront configuration.');
+});

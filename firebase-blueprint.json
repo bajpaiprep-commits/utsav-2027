@@ -1,0 +1,83 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Order",
+      "description": "Server-owned purchase order tracking pack selection, server-computed INR total, masked buyer PII, and payment verification state.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "description": "Unique U27-XXXXXXXX identifier" },
+        "ownerId": { "type": "string", "description": "Verified Firebase Auth UID" },
+        "buyerEmailMasked": { "type": "string" },
+        "buyerEmailHash": { "type": "string", "description": "Keyed HMAC-SHA256 hash of canonicalized email" },
+        "packIds": { "type": "array", "items": { "type": "string" } },
+        "packTitles": { "type": "array", "items": { "type": "string" } },
+        "totalInr": { "type": "number" },
+        "currency": { "type": "string" },
+        "upiId": { "type": "string" },
+        "giftFree": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["awaiting_payment", "pending_verification", "paid", "rejected"] },
+        "utrMasked": { "type": "string" },
+        "utrHash": { "type": "string" },
+        "phoneMasked": { "type": "string" },
+        "phoneHash": { "type": "string" }
+      },
+      "required": ["orderId", "ownerId", "packIds", "totalInr", "status"]
+    },
+    "AdminOrderMeta": {
+      "title": "AdminOrderMeta",
+      "description": "Admin-only private payment reconciliation record storing unmasked email, phone, and 12-digit UTR exclusively via server Admin SDK.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "buyerEmail": { "type": "string" },
+        "totalInr": { "type": "number" },
+        "utr": { "type": "string" },
+        "phone": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["orderId", "ownerId", "buyerEmail", "totalInr", "status"]
+    },
+    "UtrLock": {
+      "title": "UtrLock",
+      "description": "Server-only uniqueness lock indexed by HMAC-SHA256(utr) preventing UTR replay across orders.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "ownerId": { "type": "string" }
+      },
+      "required": ["orderId", "ownerId"]
+    },
+    "StickerClaim": {
+      "title": "StickerClaim",
+      "description": "Server-owned record of a verified 1-free-sticker claim with masked PII.",
+      "type": "object",
+      "properties": {
+        "claimId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "authEmailMasked": { "type": "string" },
+        "inputEmailMasked": { "type": "string" },
+        "phoneMasked": { "type": "string" },
+        "shareChannel": { "type": "string" }
+      },
+      "required": ["claimId", "ownerId"]
+    },
+    "StickerLock": {
+      "title": "StickerLock",
+      "description": "Server-only uniqueness lock indexed by HMAC-SHA256 of uid, canonicalized email, phone, or device ID enforcing strictly 1 free sticker per person.",
+      "type": "object",
+      "properties": {
+        "claimId": { "type": "string" },
+        "kind": { "type": "string" }
+      },
+      "required": ["claimId", "kind"]
+    }
+  },
+  "firestore": {
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Server-managed orders; browser access denied." },
+    "/adminOrderMeta/{orderId}": { "schema": { "$ref": "#/entities/AdminOrderMeta" }, "description": "Server-only admin reconciliation metadata; browser access denied." },
+    "/utrLocks/{utrHash}": { "schema": { "$ref": "#/entities/UtrLock" }, "description": "Server-only UTR uniqueness locks." },
+    "/stickerClaims/{claimId}": { "schema": { "$ref": "#/entities/StickerClaim" }, "description": "Server-only verified free sticker claims." },
+    "/stickerLocks/{lockHash}": { "schema": { "$ref": "#/entities/StickerLock" }, "description": "Server-only PII blind-index uniqueness locks." }
+  }
+}
