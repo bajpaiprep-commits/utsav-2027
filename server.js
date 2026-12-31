@@ -134,6 +134,13 @@ const downloadLimiter = rateLimit({
 });
 
 app.use('/api', apiLimiter);
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+app.set('etag', false);
 
 // Raw body capture exclusively for optional Razorpay HMAC webhook
 app.post(
