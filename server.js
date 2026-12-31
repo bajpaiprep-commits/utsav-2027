@@ -27,7 +27,8 @@ const {
   maskPhone,
   signDownloadToken,
   verifyDownloadToken,
-  verifyRazorpayWebhook
+  verifyRazorpayWebhook,
+  verifyRazorpayPaymentSignature
 } = require('./lib/security');
 
 const ROOT = __dirname;
@@ -35,6 +36,13 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const PRIVATE_ASSETS = path.join(ROOT, 'private-assets');
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+const RAZORPAY_KEY_ID = (process.env.RAZORPAY_KEY_ID || '').trim();
+const RAZORPAY_KEY_SECRET = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+const RAZORPAY_ENABLED = Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET);
+
+function razorpayAuthHeader() {
+  return 'Basic ' + Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+}
 
 // Load Firebase config (public Web SDK keys + named DB ID)
 const fbConfigPath = path.join(ROOT, 'firebase-applet-config.json');
@@ -64,22 +72,27 @@ app.use(
           "'self'",
           'https://www.gstatic.com',
           'https://apis.google.com',
-          'https://accounts.google.com'
+          'https://accounts.google.com',
+          'https://checkout.razorpay.com'
         ],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.googleusercontent.com'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.googleusercontent.com', 'https://cdn.razorpay.com'],
         connectSrc: [
           "'self'",
           'https://identitytoolkit.googleapis.com',
           'https://securetoken.googleapis.com',
           'https://www.googleapis.com',
-          'https://*.firebaseapp.com'
+          'https://*.firebaseapp.com',
+          'https://api.razorpay.com',
+          'https://lumberjack.razorpay.com'
         ],
         frameSrc: [
           "'self'",
           `https://${firebaseConfig.authDomain}`,
-          'https://accounts.google.com'
+          'https://accounts.google.com',
+          'https://api.razorpay.com',
+          'https://checkout.razorpay.com'
         ],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -224,6 +237,7 @@ app.get('/api/public-config', (_req, res) => {
       merchantName: UPI_CONFIG.merchantName,
       currency: UPI_CONFIG.currency
     },
+    paymentMode: RAZORPAY_ENABLED ? 'razorpay' : 'upi_fallback',
     catalog: getPublicCatalog()
   });
 });
@@ -277,16 +291,43 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
     }
 
     const totalInr = resolvedPacks.reduce((sum, p) => sum + p.price, 0);
+    const amountPaise = Math.round(totalInr * 100);
     const orderId = 'U27-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const canonEmail = canonicalizeEmail(req.user.email);
+
+    let razorpayOrder = null;
+    if (RAZORPAY_ENABLED) {
+      const rpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: razorpayAuthHeader(),
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: 'INR',
+          receipt: orderId,
+          notes: { orderId, ownerId: req.user.uid }
+        })
+      });
+      if (!rpRes.ok) {
+        const errText = await rpRes.text().catch(() => '');
+        console.error('Razorpay order creation failed:', rpRes.status, errText.slice(0, 200));
+        return res.status(502).json({ error: 'Payment gateway could not create order. Please retry.' });
+      }
+      razorpayOrder = await rpRes.json();
+    }
+
     const note = encodeURIComponent(`${orderId} Utsav27`);
     const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(UPI_CONFIG.upiId)}&pn=${encodeURIComponent(UPI_CONFIG.merchantName)}&am=${totalInr.toFixed(2)}&cu=INR&tn=${note}`;
-    const qrDataUrl = await QRCode.toDataURL(upiIntentUrl, {
-      width: 280,
-      margin: 1,
-      color: { dark: '#191614', light: '#FFFFFF' }
-    });
+    const qrDataUrl = !RAZORPAY_ENABLED
+      ? await QRCode.toDataURL(upiIntentUrl, {
+          width: 280,
+          margin: 1,
+          color: { dark: '#191614', light: '#FFFFFF' }
+        })
+      : null;
 
-    const canonEmail = canonicalizeEmail(req.user.email);
     const orderDoc = {
       orderId,
       ownerId: req.user.uid,
@@ -297,6 +338,8 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
       packTitles: resolvedPacks.map((p) => p.title),
       totalInr,
       currency: 'INR',
+      paymentMode: RAZORPAY_ENABLED ? 'razorpay' : 'upi_fallback',
+      razorpayOrderId: razorpayOrder ? razorpayOrder.id : '',
       upiId: UPI_CONFIG.upiId,
       giftFree: Boolean(giftFree),
       giftRecipient: String(giftRecipient || '').trim().slice(0, 80),
@@ -317,6 +360,8 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
       buyerEmail: req.user.email,
       totalInr,
       packTitles: orderDoc.packTitles,
+      paymentMode: orderDoc.paymentMode,
+      razorpayOrderId: orderDoc.razorpayOrderId,
       status: 'awaiting_payment',
       utr: '',
       phone: '',
@@ -325,8 +370,27 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
     });
     await batch.commit();
 
-    res.status(201).json({
+    if (RAZORPAY_ENABLED && razorpayOrder) {
+      return res.status(201).json({
+        orderId,
+        mode: 'razorpay',
+        totalInr,
+        packTitles: orderDoc.packTitles,
+        razorpay: {
+          keyId: RAZORPAY_KEY_ID,
+          razorpayOrderId: razorpayOrder.id,
+          amountPaise,
+          currency: 'INR',
+          name: UPI_CONFIG.merchantName,
+          description: orderDoc.packTitles.join(', ').slice(0, 200),
+          prefill: { name: req.user.name, email: req.user.email }
+        }
+      });
+    }
+
+    return res.status(201).json({
       orderId,
+      mode: 'upi_fallback',
       totalInr,
       upiId: UPI_CONFIG.upiId,
       upiIntentUrl,
@@ -337,6 +401,86 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
   } catch (err) {
     console.error('POST /api/orders error:', err.message);
     res.status(500).json({ error: 'Unable to create order right now.' });
+  }
+});
+
+// Instant Razorpay payment verification (HMAC-SHA256 + Razorpay Payments API double-check -> instant ZIP unlock!)
+app.post('/api/orders/:orderId/verify-razorpay', requireAuth, utrLimiter, async (req, res) => {
+  if (!RAZORPAY_ENABLED) {
+    return res.status(503).json({ error: 'Razorpay is not configured on this server yet.' });
+  }
+  const orderId = String(req.params.orderId || '').trim().toUpperCase();
+  const rpOrderId = String(req.body?.razorpay_order_id || '').trim();
+  const rpPaymentId = String(req.body?.razorpay_payment_id || '').trim();
+  const rpSig = String(req.body?.razorpay_signature || '').trim();
+
+  if (!/^U27-[A-F0-9]{8}$/.test(orderId) || !rpOrderId || !rpPaymentId || !rpSig) {
+    return res.status(400).json({ error: 'Missing Razorpay payment confirmation fields.' });
+  }
+
+  // 1) Timing-safe cryptographic HMAC-SHA256 signature verification
+  if (!verifyRazorpayPaymentSignature(rpOrderId, rpPaymentId, rpSig, RAZORPAY_KEY_SECRET)) {
+    return res.status(401).json({ error: 'Payment signature verification failed.' });
+  }
+
+  try {
+    const orderRef = db.collection('orders').doc(orderId);
+    const metaRef = db.collection('adminOrderMeta').doc(orderId);
+    const snap = await orderRef.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Order not found.' });
+    const order = snap.data();
+
+    if (order.ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'You do not own this order.' });
+    }
+    if (!order.razorpayOrderId || order.razorpayOrderId !== rpOrderId) {
+      return res.status(400).json({ error: 'Payment does not match this order.' });
+    }
+
+    // 2) Server-to-server confirmation against Razorpay Payments API (defeats replay/partial payment)
+    const payRes = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(rpPaymentId)}`, {
+      headers: { Authorization: razorpayAuthHeader() }
+    });
+    if (!payRes.ok) {
+      return res.status(502).json({ error: 'Could not confirm payment status with Razorpay.' });
+    }
+    const payment = await payRes.json();
+    const expectedPaise = Math.round(order.totalInr * 100);
+    if (
+      payment.order_id !== rpOrderId ||
+      payment.currency !== 'INR' ||
+      Number(payment.amount) !== expectedPaise ||
+      !['captured', 'authorized'].includes(payment.status)
+    ) {
+      return res.status(402).json({ error: 'Payment is not captured or amount does not match order.' });
+    }
+
+    await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(orderRef);
+      if (!fresh.exists) return;
+      if (fresh.data().status !== 'paid') {
+        const paidUpdate = {
+          status: 'paid',
+          paymentMethod: 'razorpay_instant',
+          razorpayPaymentId: rpPaymentId,
+          verifiedAt: FieldValue.serverTimestamp(),
+          verifiedBy: 'razorpay_hmac',
+          updatedAt: FieldValue.serverTimestamp()
+        };
+        tx.update(orderRef, paidUpdate);
+        tx.update(metaRef, paidUpdate);
+      }
+    });
+
+    const token = signDownloadToken(orderId, req.user.uid, 900);
+    return res.json({
+      orderId,
+      status: 'paid',
+      downloadUrl: `/api/download/${encodeURIComponent(orderId)}?token=${encodeURIComponent(token)}`
+    });
+  } catch (err) {
+    console.error('verify-razorpay error:', err.message);
+    return res.status(500).json({ error: 'Payment verification error. Check My Downloads shortly.' });
   }
 });
 

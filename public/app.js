@@ -303,7 +303,9 @@ function updateCartUI() {
   $('#giftDiscountRow').style.display = state.cart.length > 0 && state.giftFree ? 'flex' : 'none';
   $('#checkoutBtn').disabled = state.cart.length === 0;
   $('#checkoutBtn').textContent = state.cart.length > 0
-    ? `Pay ${formatINR(subtotal)} via ${state.upi.upiId}`
+    ? (state.paymentMode === 'razorpay'
+        ? `Pay ${formatINR(subtotal)} Instantly (UPI / Cards)`
+        : `Pay ${formatINR(subtotal)} via ${state.upi.upiId}`)
     : 'Select a Pack First';
 }
 
@@ -488,7 +490,25 @@ function syncStudioPackButton() {
   if (pack) $('#addStudioPackBtn').textContent = `Buy ${pack.title} — ${formatINR(pack.price)}`;
 }
 
-/* ── Real UPI Checkout (srijanbajpai24@ybl + 12-digit UTR Submission) ── */
+function loadRazorpaySdk() {
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true));
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.async = true;
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.head.appendChild(s);
+  });
+}
+
+/* ── Instant Razorpay Checkout (with UPI fallback when Razorpay keys are not yet attached) ── */
 async function startCheckout() {
   if (state.cart.length === 0) return;
   if (!state.user) {
@@ -496,8 +516,8 @@ async function startCheckout() {
     if (!signed) return;
   }
 
-  $('#checkoutTitle').textContent = 'Pay via UPI';
-  $('#checkoutBody').innerHTML = `<p style="text-align:center; padding:24px 0; color:var(--ink-muted);">Generating your secure order &amp; UPI QR…</p>`;
+  $('#checkoutTitle').textContent = 'Instant UPI Checkout';
+  $('#checkoutBody').innerHTML = `<p style="text-align:center; padding:24px 0; color:var(--ink-muted);">Preparing your secure checkout…</p>`;
   openModal('checkoutModal');
 
   try {
@@ -510,7 +530,86 @@ async function startCheckout() {
       })
     });
 
+    // Primary path: Razorpay Instant UPI (Zero UTR, ~2 sec cryptographic auto-unlock!)
+    if (order.mode === 'razorpay' && order.razorpay) {
+      const ok = await loadRazorpaySdk();
+      if (!ok) {
+        $('#checkoutBody').innerHTML = `<div class="claim-result err">Could not load Razorpay Checkout. Check your network and retry.</div>`;
+        return;
+      }
+
+      $('#checkoutBody').innerHTML = `
+        <div class="success-banner" style="background:var(--bg); border-color:var(--line); color:var(--ink);">
+          <strong>Order ${escapeHtml(order.orderId)} · ${formatINR(order.totalInr)}</strong>
+          <span>Tap below to pay via GPay, PhonePe, Paytm, or Cards. Your clean HD .ZIP vault unlocks automatically in ~2 seconds — no UTR needed.</span>
+        </div>
+        <button class="btn btn-accent btn-full btn-lg" id="launchRazorpayBtn" type="button">
+          Pay ${formatINR(order.totalInr)} Instantly
+        </button>
+      `;
+
+      const openPopup = () => {
+        const rzp = new window.Razorpay({
+          key: order.razorpay.keyId,
+          amount: order.razorpay.amountPaise,
+          currency: order.razorpay.currency,
+          name: order.razorpay.name,
+          description: order.razorpay.description,
+          order_id: order.razorpay.razorpayOrderId,
+          prefill: order.razorpay.prefill,
+          theme: { color: '#c44527' },
+          handler: async (resp) => {
+            $('#checkoutTitle').textContent = 'Verifying Payment…';
+            $('#checkoutBody').innerHTML = `<p style="text-align:center; padding:24px 0; color:var(--ink-muted);">Confirming payment signature with Razorpay…</p>`;
+            try {
+              const verified = await apiFetch(`/api/orders/${encodeURIComponent(order.orderId)}/verify-razorpay`, {
+                method: 'POST',
+                body: JSON.stringify(resp)
+              });
+              state.cart = [];
+              updateCartUI();
+              $('#checkoutTitle').textContent = 'Payment Verified — Unlocked!';
+              $('#checkoutBody').innerHTML = `
+                <div class="success-banner">
+                  <strong>Order ${escapeHtml(verified.orderId)} · Paid &amp; Verified</strong>
+                  <span>Zero waiting! Your clean HD cards, full 12-month 2027 Printable Calendar, stickers, emojis, gift coupons &amp; wallpapers are ready.</span>
+                </div>
+                <a class="btn btn-primary btn-full btn-lg" href="${escapeHtml(verified.downloadUrl)}">
+                  Download Clean HD .ZIP Vault
+                </a>
+                <button class="btn btn-outline btn-full" id="goMyOrdersAfterPayBtn" type="button" style="margin-top:10px;">
+                  View in My Downloads
+                </button>
+              `;
+              $('#goMyOrdersAfterPayBtn').addEventListener('click', openMyOrdersModal);
+            } catch (verErr) {
+              $('#checkoutTitle').textContent = 'Verification Delayed';
+              $('#checkoutBody').innerHTML = `
+                <div class="claim-result err">${escapeHtml(verErr.message)}</div>
+                <p style="font-size:13px; color:var(--ink-soft); margin-top:10px;">If money was debited, our webhook automatically unlocks your order inside <strong>My Downloads</strong> within a minute.</p>
+                <button class="btn btn-primary btn-full" id="goMyOrdersFallbackBtn" type="button">Open My Downloads</button>
+              `;
+              $('#goMyOrdersFallbackBtn').addEventListener('click', openMyOrdersModal);
+            }
+          }
+        });
+        rzp.on('payment.failed', (fail) => {
+          showToast(fail?.error?.description || 'Payment failed or cancelled.');
+        });
+        rzp.open();
+      };
+
+      $('#launchRazorpayBtn').addEventListener('click', openPopup);
+      openPopup();
+      return;
+    }
+
+    // Graceful fallback while Razorpay keys are not yet attached
+    $('#checkoutTitle').textContent = 'Pay via UPI';
     $('#checkoutBody').innerHTML = `
+      <div class="demo-note" style="background:#fdeee9; color:#9e3118; border:1px solid rgba(196,69,39,0.22);">
+        <strong>Instant Razorpay checkout awaits API keys.</strong> Until Razorpay keys are added to Cloud Run, payments use direct UPI (<code>${escapeHtml(order.upiId)}</code>) with backend approval.
+      </div>
       <div class="qr-box">
         <img class="upi-qr-img" src="${escapeHtml(order.qrDataUrl)}" alt="UPI QR for ${escapeHtml(order.upiId)}" />
         <div>
@@ -519,10 +618,6 @@ async function startCheckout() {
           <span style="font-size:12px; color:var(--ink-muted);">Order: <strong>${escapeHtml(order.orderId)}</strong></span><br/>
           <a class="btn btn-outline btn-sm" href="${escapeHtml(order.upiIntentUrl)}" style="margin-top:8px;">Open UPI App</a>
         </div>
-      </div>
-
-      <div class="demo-note">
-        <strong>Strict Payment Validation:</strong> Pay <strong>${formatINR(order.totalInr)}</strong> to <code>${escapeHtml(order.upiId)}</code>, then submit your <strong>12-digit UTR / Reference No.</strong> below. Downloads remain strictly locked until verified on our backend.
       </div>
 
       <form id="utrForm">
@@ -562,7 +657,6 @@ async function startCheckout() {
             <strong>Order ${escapeHtml(res.orderId)} · Pending Verification</strong>
             <span>${escapeHtml(res.message)}</span>
           </div>
-          <p style="font-size:13.5px; color:var(--ink-soft);">Check <strong>My Downloads</strong> anytime — the moment we confirm your payment receipt, your clean HD ZIP vault (cards, 12-month 2027 calendar, stickers, emojis &amp; wallpapers) unlocks there automatically.</p>
           <button class="btn btn-primary btn-full" id="goMyOrdersBtn" type="button">Open My Downloads</button>
         `;
         $('#goMyOrdersBtn').addEventListener('click', openMyOrdersModal);
@@ -592,26 +686,33 @@ async function openMyOrdersModal() {
       $('#ordersBody').innerHTML = '<p style="color:var(--ink-muted);">No orders yet. Pick any 2027 pack to get started.</p>';
       return;
     }
-    $('#ordersBody').innerHTML = data.orders.map((o) => `
-      <div class="order-row">
-        <div class="order-row-top">
-          <div>
-            <strong>${escapeHtml(o.orderId)}</strong> · <span class="tabular">${formatINR(o.totalInr)}</span>
-            <div style="font-size:12.5px; color:var(--ink-muted);">${escapeHtml((o.packTitles || []).join(', '))}</div>
-          </div>
-          <span class="status-pill status-${escapeHtml(o.status)}">${escapeHtml(o.status.replace('_', ' '))}</span>
-        </div>
-        ${o.status === 'paid' && o.downloadUrl
-          ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(o.downloadUrl)}">Download Clean HD .ZIP Vault</a>
-             <span style="font-size:11.5px; color:var(--ink-muted); margin-left:8px;">Link valid 15 min</span>`
-          : o.status === 'pending_verification'
-            ? `<span style="font-size:12.5px; color:#7a5815;">Locked — verifying UTR ${escapeHtml(o.utrMasked)} against bank receipt.</span>`
-            : o.status === 'rejected'
-              ? `<span style="font-size:12.5px; color:#9e3118;">Rejected: ${escapeHtml(o.rejectionNote || 'Payment not found.')}</span>`
-              : `<span style="font-size:12.5px; color:var(--ink-muted);">Awaiting UTR submission.</span>`
-        }
+    $('#ordersBody').innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <span style="font-size:12.5px; color:var(--ink-muted);">Signed in as <strong>${escapeHtml(state.user.email)}</strong></span>
+        <button class="btn btn-outline btn-sm" id="refreshOrdersBtn" type="button">Refresh Status</button>
       </div>
-    `).join('');
+      ${data.orders.map((o) => `
+        <div class="order-row">
+          <div class="order-row-top">
+            <div>
+              <strong>${escapeHtml(o.orderId)}</strong> · <span class="tabular">${formatINR(o.totalInr)}</span>
+              <div style="font-size:12.5px; color:var(--ink-muted);">${escapeHtml((o.packTitles || []).join(', '))}</div>
+            </div>
+            <span class="status-pill status-${escapeHtml(o.status)}">${escapeHtml(o.status.replace('_', ' '))}</span>
+          </div>
+          ${o.status === 'paid' && o.downloadUrl
+            ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(o.downloadUrl)}">Download Clean HD .ZIP Vault</a>
+               <span style="font-size:11.5px; color:var(--ink-muted); margin-left:8px;">Link valid 15 min</span>`
+            : o.status === 'pending_verification'
+              ? `<span style="font-size:12.5px; color:#7a5815;">Pending verification (UTR ${escapeHtml(o.utrMasked)}). Refresh after approval.</span>`
+              : o.status === 'rejected'
+                ? `<span style="font-size:12.5px; color:#9e3118;">Rejected: ${escapeHtml(o.rejectionNote || 'Payment not found.')}</span>`
+                : `<span style="font-size:12.5px; color:var(--ink-muted);">Awaiting payment completion.</span>`
+          }
+        </div>
+      `).join('')}
+    `;
+    $('#refreshOrdersBtn')?.addEventListener('click', openMyOrdersModal);
   } catch (err) {
     $('#ordersBody').innerHTML = `<div class="claim-result err">${escapeHtml(err.message)}</div>`;
   }
@@ -797,6 +898,7 @@ async function init() {
   const cfg = await fetch('/api/public-config').then((r) => r.json());
   state.packs = cfg.catalog;
   state.upi = cfg.upi;
+  state.paymentMode = cfg.paymentMode || 'upi_fallback';
 
   // Initialize Firebase Auth
   const fbApp = initializeApp(cfg.firebase);
