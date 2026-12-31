@@ -222,6 +222,53 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
+// Optional auth for Guest Checkout (attaches req.user when a valid Bearer token is present)
+async function optionalAuth(req, _res, next) {
+  const header = req.get('authorization') || '';
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    req.user = null;
+    return next();
+  }
+  try {
+    const decoded = await adminAuth.verifyIdToken(match[1]);
+    if (decoded.email && decoded.email_verified === true) {
+      req.user = {
+        uid: decoded.uid,
+        email: decoded.email.toLowerCase(),
+        name: String(decoded.name || '').slice(0, 80),
+        isAdmin: ADMIN_EMAILS.includes(decoded.email.toLowerCase())
+      };
+    } else {
+      req.user = null;
+    }
+  } catch {
+    req.user = null;
+  }
+  return next();
+}
+
+// Authorizes either the verified Firebase Auth owner OR the CSPRNG guestOrderToken holder
+function isOrderAuthorized(order, req) {
+  if (req.user && order.ownerId === req.user.uid) return true;
+  const guestToken = String(req.get('x-order-token') || req.body?.guestOrderToken || '').trim();
+  if (guestToken && order.guestAccessHash) {
+    const actual = Buffer.from(blindHash('guest_order', guestToken));
+    const expected = Buffer.from(String(order.guestAccessHash));
+    if (actual.length === expected.length && crypto.timingSafeEqual(actual, expected)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Clean Razorpay compliance policy routes (served before SPA fallback)
+for (const page of ['privacy', 'terms', 'refunds', 'shipping', 'contact']) {
+  app.get(`/${page}`, (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, `${page}.html`));
+  });
+}
+
 // Public config & watermarked catalog (no private paths or secrets ever returned)
 app.get('/api/public-config', (_req, res) => {
   res.json({
@@ -276,10 +323,11 @@ app.get('/api/me', requireAuth, async (req, res) => {
   }
 });
 
-// Create Order (server strictly computes total INR from catalog — never trusts client prices!)
-app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
+// Create Order — supports BOTH signed-in Google users AND frictionless Guest Checkout (email + phone)!
+// Server strictly computes total INR from catalog — never trusts client prices.
+app.post('/api/orders', optionalAuth, orderLimiter, async (req, res) => {
   try {
-    const { packIds, giftFree, giftRecipient } = req.body || {};
+    const { packIds, giftFree, giftRecipient, guestEmail, guestPhone } = req.body || {};
     if (!Array.isArray(packIds) || packIds.length === 0 || packIds.length > 10) {
       return res.status(400).json({ error: 'Select between 1 and 10 valid packs.' });
     }
@@ -290,10 +338,38 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
       return res.status(400).json({ error: 'One or more selected packs are invalid.' });
     }
 
+    let ownerId = '';
+    let buyerEmail = '';
+    let buyerName = '';
+    let buyerPhone = '';
+    let guestOrderToken = null;
+    let guestAccessHash = '';
+
+    if (req.user) {
+      ownerId = req.user.uid;
+      buyerEmail = req.user.email;
+      buyerName = req.user.name;
+    } else {
+      const canonGuest = canonicalizeEmail(guestEmail);
+      const normPhone = normalizePhone(guestPhone);
+      if (!canonGuest) {
+        return res.status(400).json({ error: 'Enter a valid email address for your digital delivery.' });
+      }
+      if (!normPhone) {
+        return res.status(400).json({ error: 'Enter a valid 10-digit Indian mobile number.' });
+      }
+      ownerId = 'guest:' + blindHash('guest_owner', `${canonGuest}:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`).slice(0, 20);
+      buyerEmail = canonGuest;
+      buyerName = 'Guest Buyer';
+      buyerPhone = normPhone;
+      guestOrderToken = crypto.randomBytes(24).toString('hex');
+      guestAccessHash = blindHash('guest_order', guestOrderToken);
+    }
+
     const totalInr = resolvedPacks.reduce((sum, p) => sum + p.price, 0);
     const amountPaise = Math.round(totalInr * 100);
     const orderId = 'U27-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    const canonEmail = canonicalizeEmail(req.user.email);
+    const canonEmail = canonicalizeEmail(buyerEmail);
 
     let razorpayOrder = null;
     if (RAZORPAY_ENABLED) {
@@ -307,7 +383,7 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
           amount: amountPaise,
           currency: 'INR',
           receipt: orderId,
-          notes: { orderId, ownerId: req.user.uid }
+          notes: { orderId, ownerId }
         })
       });
       if (!rpRes.ok) {
@@ -330,10 +406,12 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
 
     const orderDoc = {
       orderId,
-      ownerId: req.user.uid,
-      buyerEmailMasked: maskEmail(req.user.email),
-      buyerEmailHash: blindHash('email', canonEmail || req.user.email),
-      buyerName: req.user.name,
+      ownerId,
+      isGuest: !req.user,
+      guestAccessHash,
+      buyerEmailMasked: maskEmail(buyerEmail),
+      buyerEmailHash: blindHash('email', canonEmail || buyerEmail),
+      buyerName,
       packIds: resolvedPacks.map((p) => p.id),
       packTitles: resolvedPacks.map((p) => p.title),
       totalInr,
@@ -346,7 +424,7 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
       status: 'awaiting_payment', // awaiting_payment -> pending_verification -> paid | rejected
       utrMasked: '',
       utrHash: '',
-      phoneMasked: '',
+      phoneMasked: buyerPhone ? maskPhone(buyerPhone) : '',
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
     };
@@ -356,15 +434,15 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
     // Private admin metadata stored separately so buyers cannot view raw admin fields
     batch.set(db.collection('adminOrderMeta').doc(orderId), {
       orderId,
-      ownerId: req.user.uid,
-      buyerEmail: req.user.email,
+      ownerId,
+      buyerEmail,
       totalInr,
       packTitles: orderDoc.packTitles,
       paymentMode: orderDoc.paymentMode,
       razorpayOrderId: orderDoc.razorpayOrderId,
       status: 'awaiting_payment',
       utr: '',
-      phone: '',
+      phone: buyerPhone,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
     });
@@ -374,6 +452,7 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
       return res.status(201).json({
         orderId,
         mode: 'razorpay',
+        guestOrderToken,
         totalInr,
         packTitles: orderDoc.packTitles,
         razorpay: {
@@ -383,7 +462,7 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
           currency: 'INR',
           name: UPI_CONFIG.merchantName,
           description: orderDoc.packTitles.join(', ').slice(0, 200),
-          prefill: { name: req.user.name, email: req.user.email }
+          prefill: { name: buyerName, email: buyerEmail, contact: buyerPhone }
         }
       });
     }
@@ -391,6 +470,7 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
     return res.status(201).json({
       orderId,
       mode: 'upi_fallback',
+      guestOrderToken,
       totalInr,
       upiId: UPI_CONFIG.upiId,
       upiIntentUrl,
@@ -404,8 +484,32 @@ app.post('/api/orders', requireAuth, orderLimiter, async (req, res) => {
   }
 });
 
+// Guest order status check (strictly requires CSPRNG X-Order-Token matching guestAccessHash)
+app.get('/api/orders/:orderId/guest-status', optionalAuth, async (req, res) => {
+  const orderId = String(req.params.orderId || '').trim().toUpperCase();
+  if (!/^U27-[A-F0-9]{8}$/.test(orderId)) return res.status(400).json({ error: 'Invalid order ID.' });
+  const snap = await db.collection('orders').doc(orderId).get();
+  if (!snap.exists) return res.status(404).json({ error: 'Order not found.' });
+  const order = snap.data();
+  if (!isOrderAuthorized(order, req)) {
+    return res.status(403).json({ error: 'Unauthorized order access.' });
+  }
+  const canDownload = order.status === 'paid';
+  const token = canDownload ? signDownloadToken(order.orderId, order.ownerId, 900) : null;
+  return res.json({
+    orderId: order.orderId,
+    status: order.status,
+    totalInr: order.totalInr,
+    packTitles: order.packTitles,
+    utrMasked: order.utrMasked || '',
+    downloadUrl: canDownload
+      ? `/api/download/${encodeURIComponent(order.orderId)}?token=${encodeURIComponent(token)}`
+      : null
+  });
+});
+
 // Instant Razorpay payment verification (HMAC-SHA256 + Razorpay Payments API double-check -> instant ZIP unlock!)
-app.post('/api/orders/:orderId/verify-razorpay', requireAuth, utrLimiter, async (req, res) => {
+app.post('/api/orders/:orderId/verify-razorpay', optionalAuth, utrLimiter, async (req, res) => {
   if (!RAZORPAY_ENABLED) {
     return res.status(503).json({ error: 'Razorpay is not configured on this server yet.' });
   }
@@ -430,7 +534,7 @@ app.post('/api/orders/:orderId/verify-razorpay', requireAuth, utrLimiter, async 
     if (!snap.exists) return res.status(404).json({ error: 'Order not found.' });
     const order = snap.data();
 
-    if (order.ownerId !== req.user.uid) {
+    if (!isOrderAuthorized(order, req)) {
       return res.status(403).json({ error: 'You do not own this order.' });
     }
     if (!order.razorpayOrderId || order.razorpayOrderId !== rpOrderId) {
@@ -472,7 +576,7 @@ app.post('/api/orders/:orderId/verify-razorpay', requireAuth, utrLimiter, async 
       }
     });
 
-    const token = signDownloadToken(orderId, req.user.uid, 900);
+    const token = signDownloadToken(orderId, order.ownerId, 900);
     return res.json({
       orderId,
       status: 'paid',
@@ -485,7 +589,7 @@ app.post('/api/orders/:orderId/verify-razorpay', requireAuth, utrLimiter, async 
 });
 
 // Submit 12-digit UPI UTR for backend verification (atomic uniqueness check prevents replay!)
-app.post('/api/orders/:orderId/utr', requireAuth, utrLimiter, async (req, res) => {
+app.post('/api/orders/:orderId/utr', optionalAuth, utrLimiter, async (req, res) => {
   const orderId = String(req.params.orderId || '').trim().toUpperCase();
   if (!/^U27-[A-F0-9]{8}$/.test(orderId)) {
     return res.status(400).json({ error: 'Invalid order ID.' });
@@ -519,7 +623,7 @@ app.post('/api/orders/:orderId/utr', requireAuth, utrLimiter, async (req, res) =
         throw e;
       }
       const order = orderSnap.data();
-      if (order.ownerId !== req.user.uid) {
+      if (!isOrderAuthorized(order, req)) {
         const e = new Error('You do not own this order.');
         e.status = 403;
         throw e;
@@ -537,7 +641,7 @@ app.post('/api/orders/:orderId/utr', requireAuth, utrLimiter, async (req, res) =
 
       tx.set(utrLockRef, {
         orderId,
-        ownerId: req.user.uid,
+        ownerId: order.ownerId,
         createdAt: FieldValue.serverTimestamp()
       });
       tx.update(orderRef, {

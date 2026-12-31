@@ -508,12 +508,68 @@ function loadRazorpaySdk() {
   });
 }
 
-/* ── Instant Razorpay Checkout (with UPI fallback when Razorpay keys are not yet attached) ── */
-async function startCheckout() {
+function saveGuestOrder(orderId, token) {
+  if (!orderId || !token) return;
+  try {
+    const list = JSON.parse(localStorage.getItem('u27_guest_orders') || '[]');
+    const next = [{ orderId, token }, ...list.filter((x) => x.orderId !== orderId)].slice(0, 10);
+    localStorage.setItem('u27_guest_orders', JSON.stringify(next));
+  } catch { /* ignore */ }
+}
+
+function getGuestOrderToken(orderId) {
+  try {
+    const list = JSON.parse(localStorage.getItem('u27_guest_orders') || '[]');
+    return list.find((x) => x.orderId === orderId)?.token || '';
+  } catch {
+    return '';
+  }
+}
+
+/* ── Instant Razorpay Checkout (Guest OR Signed-In, zero login wall!) ── */
+async function startCheckout(guestDetails = null) {
   if (state.cart.length === 0) return;
-  if (!state.user) {
-    const signed = await promptGoogleSignIn();
-    if (!signed) return;
+
+  // If not signed in and guest details not provided yet, collect email + mobile inline (NO forced login!)
+  if (!state.user && !guestDetails) {
+    const subtotal = getCartSubtotal();
+    $('#checkoutTitle').textContent = 'Quick Checkout';
+    $('#checkoutBody').innerHTML = `
+      <p style="font-size:13.5px; color:var(--ink-soft); margin:0 0 16px;">
+        No account required — enter your email &amp; mobile for instant receipt and delivery.
+      </p>
+      <form id="guestCheckoutForm">
+        <div class="field" style="margin-bottom:12px;">
+          <label for="guestEmailInput">Email Address</label>
+          <input id="guestEmailInput" type="email" placeholder="you@gmail.com" required />
+        </div>
+        <div class="field" style="margin-bottom:16px;">
+          <label for="guestPhoneInput">Mobile Number (+91)</label>
+          <input id="guestPhoneInput" type="tel" maxlength="14" placeholder="9876543210" required />
+        </div>
+        <button class="btn btn-accent btn-full btn-lg" type="submit">
+          Continue to Pay ${formatINR(subtotal)}
+        </button>
+      </form>
+      <div style="text-align:center; margin-top:14px;">
+        <button class="btn btn-ghost btn-sm" id="guestSwitchGoogleBtn" type="button">
+          Or sign in with Google to sync downloads
+        </button>
+      </div>
+    `;
+    $('#guestCheckoutForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      startCheckout({
+        guestEmail: $('#guestEmailInput').value.trim(),
+        guestPhone: $('#guestPhoneInput').value.trim()
+      });
+    });
+    $('#guestSwitchGoogleBtn').addEventListener('click', async () => {
+      const signed = await promptGoogleSignIn();
+      if (signed) startCheckout();
+    });
+    openModal('checkoutModal');
+    return;
   }
 
   $('#checkoutTitle').textContent = 'Instant UPI Checkout';
@@ -526,9 +582,15 @@ async function startCheckout() {
       body: JSON.stringify({
         packIds: state.cart,
         giftFree: state.giftFree,
-        giftRecipient: state.giftRecipient
+        giftRecipient: state.giftRecipient,
+        ...(guestDetails || {})
       })
     });
+
+    if (order.guestOrderToken) {
+      saveGuestOrder(order.orderId, order.guestOrderToken);
+    }
+    const orderHeaders = order.guestOrderToken ? { 'X-Order-Token': order.guestOrderToken } : {};
 
     // Primary path: Razorpay Instant UPI (Zero UTR, ~2 sec cryptographic auto-unlock!)
     if (order.mode === 'razorpay' && order.razorpay) {
@@ -564,6 +626,7 @@ async function startCheckout() {
             try {
               const verified = await apiFetch(`/api/orders/${encodeURIComponent(order.orderId)}/verify-razorpay`, {
                 method: 'POST',
+                headers: orderHeaders,
                 body: JSON.stringify(resp)
               });
               state.cart = [];
@@ -578,7 +641,7 @@ async function startCheckout() {
                   Download Clean HD .ZIP Vault
                 </a>
                 <button class="btn btn-outline btn-full" id="goMyOrdersAfterPayBtn" type="button" style="margin-top:10px;">
-                  View in My Downloads
+                  View Order Status
                 </button>
               `;
               $('#goMyOrdersAfterPayBtn').addEventListener('click', openMyOrdersModal);
@@ -586,7 +649,7 @@ async function startCheckout() {
               $('#checkoutTitle').textContent = 'Verification Delayed';
               $('#checkoutBody').innerHTML = `
                 <div class="claim-result err">${escapeHtml(verErr.message)}</div>
-                <p style="font-size:13px; color:var(--ink-soft); margin-top:10px;">If money was debited, our webhook automatically unlocks your order inside <strong>My Downloads</strong> within a minute.</p>
+                <p style="font-size:13px; color:var(--ink-soft); margin-top:10px;">If money was debited, check <strong>My Downloads</strong> in a moment to retrieve your unlocked ZIP.</p>
                 <button class="btn btn-primary btn-full" id="goMyOrdersFallbackBtn" type="button">Open My Downloads</button>
               `;
               $('#goMyOrdersFallbackBtn').addEventListener('click', openMyOrdersModal);
@@ -627,7 +690,7 @@ async function startCheckout() {
         </div>
         <div class="field" style="margin-bottom:14px;">
           <label for="orderPhoneInput">Mobile Number (+91)</label>
-          <input id="orderPhoneInput" type="tel" maxlength="14" placeholder="9876543210" required />
+          <input id="orderPhoneInput" type="tel" maxlength="14" placeholder="9876543210" value="${escapeHtml(guestDetails?.guestPhone || '')}" required />
         </div>
         <button class="btn btn-accent btn-full btn-lg" type="submit" id="submitUtrBtn">
           Submit UTR for Verification
@@ -644,6 +707,7 @@ async function startCheckout() {
       try {
         const res = await apiFetch(`/api/orders/${encodeURIComponent(order.orderId)}/utr`, {
           method: 'POST',
+          headers: orderHeaders,
           body: JSON.stringify({
             utr: $('#utrInput').value.trim(),
             phone: $('#orderPhoneInput').value.trim()
@@ -657,7 +721,7 @@ async function startCheckout() {
             <strong>Order ${escapeHtml(res.orderId)} · Pending Verification</strong>
             <span>${escapeHtml(res.message)}</span>
           </div>
-          <button class="btn btn-primary btn-full" id="goMyOrdersBtn" type="button">Open My Downloads</button>
+          <button class="btn btn-primary btn-full" id="goMyOrdersBtn" type="button">Check Order Status</button>
         `;
         $('#goMyOrdersBtn').addEventListener('click', openMyOrdersModal);
       } catch (err) {
@@ -671,27 +735,39 @@ async function startCheckout() {
   }
 }
 
-/* ── Buyer Downloads Vault ── */
+/* ── Buyer Downloads Vault (supports signed-in orders + guest local orders) ── */
 async function openMyOrdersModal() {
-  if (!state.user) {
-    await promptGoogleSignIn();
-    if (!state.user) return;
-  }
   $('#ordersBody').innerHTML = '<p style="color:var(--ink-muted);">Loading your orders…</p>';
   openModal('ordersModal');
 
   try {
-    const data = await apiFetch('/api/orders/mine');
-    if (!data.orders.length) {
-      $('#ordersBody').innerHTML = '<p style="color:var(--ink-muted);">No orders yet. Pick any 2027 pack to get started.</p>';
+    let orders = [];
+    if (state.user) {
+      const data = await apiFetch('/api/orders/mine');
+      orders = data.orders || [];
+    } else {
+      const saved = JSON.parse(localStorage.getItem('u27_guest_orders') || '[]');
+      for (const item of saved.slice(0, 5)) {
+        try {
+          const g = await apiFetch(`/api/orders/${encodeURIComponent(item.orderId)}/guest-status`, {
+            headers: { 'X-Order-Token': item.token || getGuestOrderToken(item.orderId) }
+          });
+          orders.push(g);
+        } catch { /* ignore stale token */ }
+      }
+    }
+
+    if (!orders.length) {
+      $('#ordersBody').innerHTML = `<p style="color:var(--ink-muted);">No orders found on this browser yet. Sign in with Google to view synced account orders.</p>`;
       return;
     }
+
     $('#ordersBody').innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-        <span style="font-size:12.5px; color:var(--ink-muted);">Signed in as <strong>${escapeHtml(state.user.email)}</strong></span>
+        <span style="font-size:12.5px; color:var(--ink-muted);">${state.user ? `Signed in as <strong>${escapeHtml(state.user.email)}</strong>` : 'Guest orders on this browser'}</span>
         <button class="btn btn-outline btn-sm" id="refreshOrdersBtn" type="button">Refresh Status</button>
       </div>
-      ${data.orders.map((o) => `
+      ${orders.map((o) => `
         <div class="order-row">
           <div class="order-row-top">
             <div>
