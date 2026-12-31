@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const archiver = require('archiver');
 const QRCode = require('qrcode');
 const { initializeApp, getApps } = require('firebase-admin/app');
@@ -185,7 +185,7 @@ async function requireAuth(req, res, next) {
     return res.status(401).json({ error: 'Please sign in with Google first.' });
   }
   try {
-    const decoded = await adminAuth.verifyIdToken(match[1], true);
+    const decoded = await adminAuth.verifyIdToken(match[1]);
     if (!decoded.email || decoded.email_verified !== true) {
       return res.status(403).json({ error: 'A verified Google email address is required.' });
     }
@@ -197,6 +197,7 @@ async function requireAuth(req, res, next) {
     };
     return next();
   } catch (err) {
+    console.warn('[AUTH] verifyIdToken failed:', err?.code || 'unknown', err?.message || '');
     return res.status(401).json({ error: 'Invalid or expired sign-in session. Please sign in again.' });
   }
 }

@@ -64,16 +64,19 @@ const CALC_PRESETS = {
   b2b: { visitors: 12000, conv: 4.5, avgPrice: 149, bulk: 90, fee: 0 }
 };
 
-async function apiFetch(url, options = {}) {
+async function apiFetch(url, options = {}, retried = false) {
   const headers = { ...(options.headers || {}) };
   if (state.user) {
-    const idToken = await state.user.getIdToken();
+    const idToken = await state.user.getIdToken(retried);
     headers.Authorization = `Bearer ${idToken}`;
   }
   if (options.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
   const res = await fetch(url, { ...options, headers });
+  if (res.status === 401 && state.user && !retried) {
+    return apiFetch(url, options, true);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`);
