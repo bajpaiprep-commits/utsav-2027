@@ -1,0 +1,12 @@
+{
+  "name": "utsav-2027-storefront",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Age-segmented digital New Year 2027 pack storefront with live card customizer, instant ZIP fulfillment, viral sharing hooks, profit estimator, and 7-day sprint playbook.",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
