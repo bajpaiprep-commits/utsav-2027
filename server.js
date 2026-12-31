@@ -209,11 +209,13 @@ async function requireAuth(req, res, next) {
     if (!decoded.email || decoded.email_verified !== true) {
       return res.status(403).json({ error: 'A verified Google email address is required.' });
     }
+    const normAdminSet = new Set(ADMIN_EMAILS.map((e) => canonicalizeEmail(e) || e.toLowerCase()));
+    const normEmail = canonicalizeEmail(decoded.email) || decoded.email.toLowerCase();
     req.user = {
       uid: decoded.uid,
       email: decoded.email.toLowerCase(),
       name: String(decoded.name || '').slice(0, 80),
-      isAdmin: ADMIN_EMAILS.includes(decoded.email.toLowerCase())
+      isAdmin: normAdminSet.has(normEmail)
     };
     return next();
   } catch (err) {
@@ -240,11 +242,13 @@ async function optionalAuth(req, _res, next) {
   try {
     const decoded = await adminAuth.verifyIdToken(match[1]);
     if (decoded.email && decoded.email_verified === true) {
+      const normAdminSet = new Set(ADMIN_EMAILS.map((e) => canonicalizeEmail(e) || e.toLowerCase()));
+      const normEmail = canonicalizeEmail(decoded.email) || decoded.email.toLowerCase();
       req.user = {
         uid: decoded.uid,
         email: decoded.email.toLowerCase(),
         name: String(decoded.name || '').slice(0, 80),
-        isAdmin: ADMIN_EMAILS.includes(decoded.email.toLowerCase())
+        isAdmin: normAdminSet.has(normEmail)
       };
     } else {
       req.user = null;
@@ -269,9 +273,10 @@ function isOrderAuthorized(order, req) {
   return false;
 }
 
-// Clean Razorpay compliance policy routes (served before SPA fallback)
-for (const page of ['privacy', 'terms', 'refunds', 'shipping', 'contact']) {
+// Clean Razorpay compliance policy routes + dedicated Admin Console route
+for (const page of ['privacy', 'terms', 'refunds', 'shipping', 'contact', 'admin']) {
   app.get(`/${page}`, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.sendFile(path.join(PUBLIC_DIR, `${page}.html`));
   });
 }
@@ -1111,7 +1116,12 @@ app.use(
 app.use(
   express.static(PUBLIC_DIR, {
     maxAge: 0,
-    dotfiles: 'deny'
+    dotfiles: 'deny',
+    setHeaders: (res, filePath) => {
+      if (/\.(html|js|css)$/i.test(filePath)) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      }
+    }
   })
 );
 

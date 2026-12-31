@@ -1020,7 +1020,6 @@ async function init() {
     }
   });
   $('#myOrdersBtn').addEventListener('click', openMyOrdersModal);
-  $('#adminBtn').addEventListener('click', openAdminModal);
   $('#openCartBtn').addEventListener('click', openCartDrawer);
   $('#closeCartBtn').addEventListener('click', closeAllOverlays);
   $('#backdrop').addEventListener('click', closeAllOverlays);

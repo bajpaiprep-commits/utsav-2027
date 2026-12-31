@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin Console — Utsav ’27</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=202707" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/" aria-label="Utsav 27 Home">
+        <img class="brand-logo" src="/assets/logo-128.png" alt="Utsav ’27 emblem" width="36" height="36" />
+        <span>Utsav <span class="brand-year">’27</span> · Admin</span>
+      </a>
+      <div class="nav-actions">
+        <a class="btn btn-outline btn-sm" href="/">Back to Store</a>
+        <button class="btn btn-ghost btn-sm" id="adminSignOutBtn" type="button" style="display:none;">Switch Account</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="section">
+    <div class="container" style="max-width:980px;">
+      <p class="section-kicker">Owner Payment Verification</p>
+      <h1 class="section-title" style="margin-bottom:10px;">Approve orders &amp; spread the 2027 love.</h1>
+      <p class="section-desc" style="max-width:680px; margin-bottom:28px;">
+        Confirm each UPI payment in your PhonePe/bank app, then tap <strong>Approve &amp; Unlock</strong> to release that buyer's clean HD <code>.ZIP</code> vault (greeting cards, 12-month 2027 calendar, 8 transparent stickers, emojis, vouchers &amp; wallpapers).
+      </p>
+
+      <div id="adminAuthCard" class="claim-card" style="margin-bottom:24px;">
+        <p style="margin:0 0 12px; font-size:14px; color:var(--ink-soft);">Loading account status…</p>
+      </div>
+
+      <div id="adminDashboard" style="display:none;">
+        <div class="hero-metrics tabular" style="border-top:0; padding-top:0; margin-bottom:22px;">
+          <div class="hero-metric"><strong id="statPending">0</strong><span>Pending approval</span></div>
+          <div class="hero-metric"><strong id="statPaid">0</strong><span>Verified &amp; unlocked</span></div>
+          <div class="hero-metric"><strong id="statRev">₹0</strong><span>Verified revenue</span></div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+          <div class="filter-bar" style="margin-bottom:0;" id="adminFilterBar">
+            <button class="filter-tab active" data-af="all" type="button">All</button>
+            <button class="filter-tab" data-af="pending_verification" type="button">Pending UTR</button>
+            <button class="filter-tab" data-af="awaiting_payment" type="button">Awaiting</button>
+            <button class="filter-tab" data-af="paid" type="button">Paid</button>
+            <button class="filter-tab" data-af="rejected" type="button">Rejected</button>
+          </div>
+          <button class="btn btn-outline btn-sm" id="adminRefreshBtn" type="button">Refresh Queue</button>
+        </div>
+
+        <div id="adminQueueWrap" class="claim-card" style="padding:18px; overflow-x:auto;"></div>
+      </div>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/admin.js?v=202707"></script>
+</body>
+</html>
