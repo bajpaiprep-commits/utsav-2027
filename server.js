@@ -11,6 +11,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 
 const { UPI_CONFIG, ADMIN_EMAILS, PACKS, getPackById, getPublicCatalog } = require('./lib/catalog');
+const { WISHES_50, getPublicWishes } = require('./lib/wishes50');
 const {
   buildCalendar2027HTML,
   buildTrackerHTML,
@@ -298,6 +299,104 @@ app.get('/api/public-config', (_req, res) => {
     },
     paymentMode: RAZORPAY_ENABLED ? 'razorpay' : 'upi_fallback',
     catalog: getPublicCatalog()
+  });
+});
+
+function escHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function buildWishesGalleryHTML(buyerEmail) {
+  const catMeta = {
+    happy: 'Happy Wishes (10)',
+    blessings: 'Heartfelt Blessings (10)',
+    enjoyable: 'Enjoyable & Fun (10)',
+    religious: 'Spiritual & Religious (10)',
+    unique: 'Simple & Unique (10)'
+  };
+  const cardsJson = JSON.stringify(
+    WISHES_50.map((w) => ({
+      id: w.id,
+      category: w.category,
+      title: w.title,
+      eyebrow: w.eyebrow,
+      wish: w.wish,
+      file: `./${w.category}/${w.id}.jpg`
+    }))
+  ).replace(/</g, '\\u003c');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Utsav ’27 — 50 New Year 2027 Wishes &amp; Blessing Cards</title>
+<style>
+  body{margin:0;background:#faf7f2;color:#191614;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:32px 20px}
+  .wrap{max-width:1160px;margin:0 auto}
+  h1{font-family:Georgia,serif;font-weight:400;font-size:38px;margin:0 0 6px}
+  .sub{color:#6c645b;font-size:14px;margin:0 0 22px}
+  .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}
+  .tab{padding:8px 14px;border-radius:999px;border:1px solid rgba(25,22,20,.2);background:#fff;cursor:pointer;font-size:13px;font-weight:600}
+  .tab.active{background:#191614;color:#faf7f2;border-color:#191614}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px}
+  .card{background:#fff;border:1px solid rgba(25,22,20,.1);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+  .card img{width:100%;aspect-ratio:1/1;object-fit:cover;display:block}
+  .body{padding:14px;flex:1;display:flex;flex-direction:column}
+  .cat{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#c44527;margin-bottom:4px}
+  .t{font-family:Georgia,serif;font-size:20px;margin:0 0 6px}
+  .w{font-size:13px;line-height:1.45;color:#433e38;margin:0 0 12px;flex:1}
+  .actions{display:flex;gap:8px}
+  .btn{flex:1;text-align:center;padding:7px 10px;border-radius:6px;border:1px solid rgba(25,22,20,.2);background:#faf7f2;color:#191614;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer}
+  .btn:hover{background:#191614;color:#fff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>50 New Year 2027 Wishes &amp; Blessing Cards</h1>
+  <p class="sub">Licensed clean HD edition for <strong>${escHtml(buyerEmail)}</strong> · All 1080×1080 unwatermarked JPEGs are stored locally inside this folder.</p>
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-cat="all">All 50</button>
+    ${Object.entries(catMeta).map(([k, v]) => `<button class="tab" data-cat="${k}">${v}</button>`).join('')}
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+<script>
+  const CARDS = ${cardsJson};
+  const LABELS = ${JSON.stringify(catMeta)};
+  function render(cat){
+    const list = cat==='all' ? CARDS : CARDS.filter(c=>c.category===cat);
+    document.getElementById('grid').innerHTML = list.map(c =>
+      '<article class="card">' +
+      '<img src="'+c.file+'" alt="'+c.title.replace(/"/g,'&quot;')+'"/>' +
+      '<div class="body"><div class="cat">'+(LABELS[c.category]||c.category)+'</div>' +
+      '<h2 class="t">'+c.title+'</h2><p class="w">'+c.wish+'</p>' +
+      '<div class="actions"><button class="btn" data-copy="'+c.id+'">Copy Wish</button>' +
+      '<a class="btn" href="'+c.file+'" download="'+c.id+'.jpg">Save HD JPG</a></div></div></article>'
+    ).join('');
+    document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{
+      const found=CARDS.find(x=>x.id===b.dataset.copy);
+      if(found && navigator.clipboard){ navigator.clipboard.writeText(found.wish); b.textContent='Copied!'; setTimeout(()=>b.textContent='Copy Wish',1200); }
+    });
+  }
+  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active'); render(t.dataset.cat);
+  });
+  render('all');
+</script>
+</body>
+</html>`;
+}
+
+// Public watermarked 50 Wishes & Blessing Cards catalog (zero master paths exposed)
+app.get('/api/wishes-catalog', (_req, res) => {
+  res.json({
+    count: WISHES_50.length,
+    categories: ['happy', 'blessings', 'enjoyable', 'religious', 'unique'],
+    wishes: getPublicWishes()
   });
 });
 
@@ -1048,6 +1147,17 @@ app.get('/api/download/:orderId', downloadLimiter, async (req, res) => {
       }
     }
 
+    // All 50 Clean Unwatermarked New Year 2027 Wishes & Blessing Cards + Filterable Offline Gallery
+    for (const card of WISHES_50) {
+      const cardPath = path.join(PRIVATE_ASSETS, card.masterFile);
+      if (fs.existsSync(cardPath)) {
+        archive.file(cardPath, { name: `50-wishes-cards/${card.category}/${card.id}.jpg` });
+      }
+    }
+    archive.append(buildWishesGalleryHTML(buyerEmail), {
+      name: '50-wishes-cards/INDEX-GALLERY.html'
+    });
+
     // Per-pack HD master artwork + 2027 Printable Calendar + Resolution Sheet + Vouchers + Emojis + Wallpapers
     for (const pack of expanded) {
       const folder = pack.id;
@@ -1086,10 +1196,11 @@ app.get('/api/download/:orderId', downloadLimiter, async (req, res) => {
       '',
       'CONTENTS INCLUDED:',
       '- Clean unwatermarked HD greeting card artwork',
+      '- All 50 New Year 2027 Wishes & Blessing Cards (10 Happy, 10 Blessings, 10 Enjoyable, 10 Religious, 10 Unique & Simple) + offline filterable INDEX-GALLERY.html',
       '- Full 12-month Jan-Dec 2027 Printable A4 Landscape Calendar (for every pack!)',
       '- 1-Page tailored 2027 resolution/wealth tracker',
       '- 4 printable couple/bestie/team gift coupons',
-      '- Custom emoji suite SVG & WhatsApp/Telegram sticker sheet',
+      '- Custom emoji suite SVG & WhatsApp/Telegram sticker sheets + 8 transparent 512x512 PNG stickers',
       '- HD Phone (1080x1920) & Desktop (1920x1080) 2027 wallpapers',
       '',
       baseIds.has('pack-bulk')

@@ -43,6 +43,9 @@ function getOrCreateDeviceId() {
 
 const state = {
   packs: [],
+  wishes: [],
+  wishFilter: 'all',
+  showAllWishes: false,
   upi: { upiId: 'srijanbajpai24@ybl', merchantName: 'Utsav 27 Studio' },
   filter: 'all',
   cart: [],
@@ -226,16 +229,131 @@ function renderCatalog() {
 }
 
 function initFilters() {
-  $$('.filter-tab').forEach((tab) => {
+  $('#catalog .filter-bar').querySelectorAll('.filter-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       state.filter = tab.dataset.filter;
-      $$('.filter-tab').forEach((t) => {
+      $('#catalog .filter-bar').querySelectorAll('.filter-tab').forEach((t) => {
         const active = t === tab;
         t.classList.toggle('active', active);
         t.setAttribute('aria-selected', String(active));
       });
       renderCatalog();
     });
+  });
+}
+
+/* ── 50 New Year 2027 Wishes & Blessing Cards Gallery ── */
+const WISH_CAT_LABELS = {
+  happy: 'Happy',
+  blessings: 'Blessings',
+  enjoyable: 'Enjoyable',
+  religious: 'Religious',
+  unique: 'Simple & Unique'
+};
+
+function renderWishesGallery() {
+  const grid = $('#wishesGrid');
+  const moreRow = $('#wishesMoreRow');
+  const toggleBtn = $('#toggleAllWishesBtn');
+  if (!grid) return;
+
+  const filtered = state.wishFilter === 'all'
+    ? state.wishes
+    : state.wishes.filter((w) => w.category === state.wishFilter);
+
+  const visible = state.wishFilter === 'all' && !state.showAllWishes
+    ? filtered.slice(0, 12)
+    : filtered;
+
+  if (!visible.length) {
+    grid.innerHTML = `<p style="grid-column:1/-1; color:var(--ink-muted);">Loading 50 New Year 2027 wishes &amp; blessing cards…</p>`;
+    if (moreRow) moreRow.style.display = 'none';
+    return;
+  }
+
+  grid.innerHTML = visible.map((w) => `
+    <button class="wish-card" type="button" data-wish-id="${escapeHtml(w.id)}">
+      <div class="wish-media protected-wrap">
+        <img class="protected-img" src="${escapeHtml(w.previewImage)}" alt="${escapeHtml(w.title)} watermarked card preview" draggable="false" />
+        <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(WISH_CAT_LABELS[w.category] || w.category)}</span>
+      </div>
+      <div class="wish-body">
+        <h3 class="wish-title">${escapeHtml(w.title)}</h3>
+        <p class="wish-snippet">${escapeHtml(w.wish)}</p>
+      </div>
+    </button>
+  `).join('');
+
+  grid.querySelectorAll('[data-wish-id]').forEach((card) => {
+    card.addEventListener('click', () => openWishModal(card.dataset.wishId));
+  });
+
+  if (moreRow && toggleBtn) {
+    if (state.wishFilter === 'all' && filtered.length > 12) {
+      moreRow.style.display = 'flex';
+      toggleBtn.textContent = state.showAllWishes ? 'Show Fewer Cards' : `Show All ${filtered.length} Cards`;
+    } else {
+      moreRow.style.display = 'none';
+    }
+  }
+}
+
+function openWishModal(wishId) {
+  const wish = state.wishes.find((w) => w.id === wishId);
+  if (!wish) return;
+  const catLabel = WISH_CAT_LABELS[wish.category] || wish.category;
+  $('#previewTitle').textContent = `${wish.title} · ${catLabel}`;
+  $('#previewBody').innerHTML = `
+    <div class="preview-layout">
+      <div>
+        <img class="protected-img" src="${escapeHtml(wish.previewImage)}" alt="${escapeHtml(wish.title)} preview" draggable="false" />
+        <p style="font-size:12px; color:var(--accent); font-weight:600; margin:10px 0 0;">
+          Watermarked preview. All 50 clean 1080×1080 HD cards unlock inside any paid pack ZIP.
+        </p>
+      </div>
+      <div>
+        <p style="margin:0 0 6px; font-size:12px; color:var(--accent); font-weight:700; text-transform:uppercase; letter-spacing:0.08em;">
+          ${escapeHtml(catLabel)} · ${escapeHtml(wish.eyebrow)}
+        </p>
+        <blockquote class="wish-modal-quote">“${escapeHtml(wish.wish)}”</blockquote>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
+          <button class="btn btn-outline" type="button" id="copyWishTextBtn">Copy Wish Text</button>
+          <button class="btn btn-accent" type="button" id="unlockAll50Btn">Buy Pack to Unlock All 50 HD</button>
+        </div>
+        <p style="font-size:12.5px; color:var(--ink-muted); margin:12px 0 0;">
+          Tip: Even the ₹49 Plot Twist Pack includes all 50 clean HD cards, the 12-month 2027 calendar, and 8 transparent WhatsApp stickers!
+        </p>
+      </div>
+    </div>
+  `;
+  $('#copyWishTextBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(wish.wish); } catch { /* ignore */ }
+    showToast('Wish text copied!');
+  });
+  $('#unlockAll50Btn').addEventListener('click', () => {
+    closeAllOverlays();
+    location.hash = '#catalog';
+  });
+  openModal('previewModal');
+}
+
+function initWishesGallery() {
+  const bar = $('#wishesFilterBar');
+  if (!bar) return;
+  bar.querySelectorAll('.filter-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      state.wishFilter = tab.dataset.wishFilter;
+      bar.querySelectorAll('.filter-tab').forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      renderWishesGallery();
+    });
+  });
+  $('#toggleAllWishesBtn')?.addEventListener('click', () => {
+    state.showAllWishes = !state.showAllWishes;
+    renderWishesGallery();
   });
 }
 
@@ -972,8 +1090,12 @@ async function init() {
     }
   });
 
-  const cfg = await fetch('/api/public-config').then((r) => r.json());
+  const [cfg, wishesResp] = await Promise.all([
+    fetch('/api/public-config').then((r) => r.json()),
+    fetch('/api/wishes-catalog').then((r) => r.ok ? r.json() : { wishes: [] }).catch(() => ({ wishes: [] }))
+  ]);
   state.packs = cfg.catalog;
+  state.wishes = Array.isArray(wishesResp.wishes) ? wishesResp.wishes : [];
   state.upi = cfg.upi;
   state.paymentMode = cfg.paymentMode || 'upi_fallback';
 
@@ -987,6 +1109,8 @@ async function init() {
 
   initFilters();
   renderCatalog();
+  initWishesGallery();
+  renderWishesGallery();
   renderCalendarPeek();
   updateCartUI();
   syncStudioPackButton();
