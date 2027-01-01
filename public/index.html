@@ -11,11 +11,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=202710" />
+  <link rel="stylesheet" href="/styles.css?v=202711" />
 </head>
 <body>
   <div class="promo-strip">
-    <strong>Spread the Love ’27</strong> · Buy 1, Gift 1 Free · Every pack includes <strong>100 Wish Cards (EN + हिंदी)</strong> + <strong>12-Month 2027 Calendar</strong> + <strong>8 HD Stickers</strong>.
+    <strong>Spread the Love ’27</strong> · Buy 1, Gift 1 Free · Every pack includes <strong>150 Wish Cards (EN, हिंदी &amp; Both)</strong> + <strong>10 Folded Booklets</strong> + <strong>12-Mo Calendar</strong>.
     <a href="#free-drop">Claim Free Sticker</a>
   </div>
 
@@ -28,9 +28,10 @@
 
       <nav class="nav-links" aria-label="Primary">
         <a href="#catalog">Packs</a>
-        <a href="#wishes-50">100 Cards</a>
-        <a href="#studio">Preview Studio</a>
-        <a href="#calendar-peek">2027 Calendar</a>
+        <a href="#wishes-50">150 Cards</a>
+        <a href="#folded-spreads">Booklets</a>
+        <a href="#studio">Studio</a>
+        <a href="#calendar-peek">Calendar</a>
         <a href="#free-drop">Free Stickers</a>
       </nav>
 
@@ -53,11 +54,11 @@
           <p class="hero-eyebrow">New Year 2027 Digital Edition · Ages 18–40</p>
           <h1>Cards, stickers, calendars &amp; kits made for <em>your</em> age.</h1>
           <p class="hero-lead">
-            Pocket-friendly 2027 greeting cards, <strong>100 bilingual wish &amp; blessing cards (English + हिंदी)</strong> with Hindu deity backgrounds, WhatsApp/Telegram stickers, custom emojis, printable <strong>12-month 2027 calendars</strong>, and gift coupons.
+            Pocket-friendly 2027 greeting cards, <strong>150 wish &amp; blessing cards (English, हिंदी &amp; Combined Both on the same page)</strong> with Hindu deity backgrounds, <strong>10 open-booklet folded spreads</strong>, flip-card previews, stickers &amp; <strong>12-month 2027 calendars</strong>.
           </p>
           <div class="hero-cta-row">
             <a class="btn btn-accent btn-lg" href="#catalog">Browse 2027 Packs — From ₹49</a>
-            <a class="btn btn-outline btn-lg" href="#wishes-50">Explore EN + हिंदी Cards</a>
+            <a class="btn btn-outline btn-lg" href="#wishes-50">Explore EN + हिंदी + Flip Cards</a>
           </div>
           <div class="hero-metrics tabular">
             <div class="hero-metric">
@@ -65,8 +66,8 @@
               <span>Solo + All-Age Mega</span>
             </div>
             <div class="hero-metric">
-              <strong>100 Wish Cards</strong>
-              <span>50 English + 50 हिंदी</span>
+              <strong>150 + 10 Spreads</strong>
+              <span>EN, हिंदी, Both &amp; Booklets</span>
             </div>
             <div class="hero-metric">
               <strong>12-Mo Calendar</strong>
@@ -128,18 +129,18 @@
       </div>
     </section>
 
-    <!-- 100 New Year 2027 Wishes & Blessing Cards Gallery (50 English + 50 Hindi) -->
+    <!-- 150 New Year 2027 Wishes & Blessing Cards Gallery (50 EN + 50 HI + 50 Combined EN+HI) -->
     <section class="section section-linen" id="wishes-50">
       <div class="container">
         <div class="section-head">
           <div>
-            <p class="section-kicker">100 Bilingual Greeting Cards · 50 English + 50 हिंदी</p>
-            <h2 class="section-title">New Year 2027 wishes &amp; blessings in English &amp; Hindi.</h2>
+            <p class="section-kicker">150 Wish Cards · English, हिंदी, Combined Both &amp; 3D Flip</p>
+            <h2 class="section-title">Both wishes on one page — or flip EN ⇄ हिंदी.</h2>
             <p class="section-desc">
-              10 happy, 10 blessings, 10 enjoyable, 10 religious (with <strong>Hindu God &amp; Goddess backgrounds</strong>), and 10 simple &amp; unique cards — available in both <strong>English &amp; हिंदी</strong> inside every pack ZIP!
+              Every card comes in <strong>English</strong>, <strong>हिंदी</strong>, and <strong>Combined (English on top, हिंदी below)</strong> — with <strong>Hindu God &amp; Goddess backgrounds</strong> on all religious cards! Tap <strong>⇄ Flip</strong> on any card to rotate between English and Hindi.
             </p>
           </div>
-          <a class="btn btn-accent btn-sm" href="#catalog">Unlock All 100 HD — From ₹49</a>
+          <a class="btn btn-accent btn-sm" href="#catalog">Unlock All 150 + Booklets — ₹49</a>
         </div>
 
         <div class="wishes-controls-row">
@@ -152,8 +153,9 @@
             <button class="filter-tab" data-wish-filter="unique" type="button" role="tab" aria-selected="false">Simple &amp; Unique (10)</button>
           </div>
           <div class="wish-lang-toggle" role="group" aria-label="Choose card language" id="wishLangToggle">
-            <button class="wish-lang-btn active" type="button" data-wish-lang="en">English</button>
+            <button class="wish-lang-btn" type="button" data-wish-lang="en">English</button>
             <button class="wish-lang-btn" type="button" data-wish-lang="hi">हिंदी</button>
+            <button class="wish-lang-btn active" type="button" data-wish-lang="both">Both (EN+हिंदी)</button>
           </div>
         </div>
 
@@ -161,7 +163,20 @@
 
         <div class="wishes-more-row" id="wishesMoreRow" style="display:none;">
           <button class="btn btn-outline" id="toggleAllWishesBtn" type="button">Show All 50 Cards</button>
-          <span style="font-size:12.5px; color:var(--ink-muted);">All 50 English + 50 Hindi clean HD JPEGs + bilingual offline gallery included with every pack</span>
+          <span style="font-size:12.5px; color:var(--ink-muted);">All 50 English + 50 हिंदी + 50 Combined EN+हिंदी clean HD JPEGs + 3D flip gallery included with every pack</span>
+        </div>
+
+        <div class="folded-section" id="folded-spreads">
+          <div class="section-head" style="margin-bottom:24px;">
+            <div>
+              <p class="section-kicker">Open-Booklet Folded Greeting Cards · 10 HD Spreads</p>
+              <h3 class="section-title" style="font-size:34px;">Classic 2-page crimson, gold &amp; deity spreads.</h3>
+              <p class="section-desc">
+                Open-book style 2027 cards with festive art or Hindu deity paintings on the left page and English + हिंदी wishes on the right. Included inside every pack!
+              </p>
+            </div>
+          </div>
+          <div class="folded-grid" id="foldedGrid"></div>
         </div>
       </div>
     </section>
@@ -407,6 +422,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/app.js?v=202710"></script>
+  <script type="module" src="/app.js?v=202711"></script>
 </body>
 </html>

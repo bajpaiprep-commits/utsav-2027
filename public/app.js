@@ -44,8 +44,9 @@ function getOrCreateDeviceId() {
 const state = {
   packs: [],
   wishes: [],
+  foldedCards: [],
   wishFilter: 'all',
-  wishLang: 'en',
+  wishLang: 'both',
   showAllWishes: false,
   upi: { upiId: 'srijanbajpai24@ybl', merchantName: 'Utsav 27 Studio' },
   filter: 'all',
@@ -266,7 +267,9 @@ function renderWishesGallery() {
   const toggleBtn = $('#toggleAllWishesBtn');
   if (!grid) return;
 
-  const isHi = state.wishLang === 'hi';
+  const lang = state.wishLang; // 'en' | 'hi' | 'both'
+  const isHi = lang === 'hi';
+  const isBoth = lang === 'both';
   const labels = isHi ? WISH_CAT_LABELS_HI : WISH_CAT_LABELS;
 
   const filtered = state.wishFilter === 'all'
@@ -278,31 +281,68 @@ function renderWishesGallery() {
     : filtered;
 
   if (!visible.length) {
-    grid.innerHTML = `<p style="grid-column:1/-1; color:var(--ink-muted);">Loading 100 New Year 2027 wishes &amp; blessing cards (English + Hindi)…</p>`;
+    grid.innerHTML = `<p style="grid-column:1/-1; color:var(--ink-muted);">Loading 150 New Year 2027 wishes &amp; blessing cards (EN, हिंदी &amp; Combined Both)…</p>`;
     if (moreRow) moreRow.style.display = 'none';
     return;
   }
 
   grid.innerHTML = visible.map((w) => {
-    const title = isHi && w.titleHi ? w.titleHi : w.title;
-    const wish = isHi && w.wishHi ? w.wishHi : w.wish;
-    const img = isHi && w.previewImageHi ? w.previewImageHi : w.previewImage;
+    const title = isHi ? (w.titleHi || w.title) : w.title;
+    const wish = isHi ? (w.wishHi || w.wish) : w.wish;
+    const imgBoth = w.previewImageBoth || w.previewImage;
+    const mediaHtml = isBoth
+      ? `<div class="wish-media protected-wrap" data-open-wish="${escapeHtml(w.id)}" style="cursor:pointer;">
+           <img class="protected-img" src="${escapeHtml(imgBoth)}" alt="${escapeHtml(w.title)} bilingual card preview" draggable="false" />
+           <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(labels[w.category] || w.category)}</span>
+           <button class="flip-pill-btn" type="button" data-quick-flip="${escapeHtml(w.id)}" aria-label="Flip between English and Hindi">⇄ Flip</button>
+         </div>`
+      : `<div class="flip-scene ${isHi ? 'flipped' : ''}" data-card-flip="${escapeHtml(w.id)}">
+           <div class="flip-inner">
+             <div class="flip-face protected-wrap">
+               <img class="protected-img" src="${escapeHtml(w.previewImage)}" alt="${escapeHtml(w.title)} English preview" draggable="false" />
+               <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(WISH_CAT_LABELS[w.category] || w.category)}</span>
+             </div>
+             <div class="flip-face flip-back protected-wrap">
+               <img class="protected-img" src="${escapeHtml(w.previewImageHi || w.previewImage)}" alt="${escapeHtml(w.titleHi || w.title)} Hindi preview" draggable="false" />
+               <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(WISH_CAT_LABELS_HI[w.category] || w.category)}</span>
+             </div>
+           </div>
+           <button class="flip-pill-btn" type="button" data-quick-flip="${escapeHtml(w.id)}" aria-label="Flip card EN to Hindi">⇄ Flip</button>
+         </div>`;
     return `
-      <button class="wish-card" type="button" data-wish-id="${escapeHtml(w.id)}">
-        <div class="wish-media protected-wrap">
-          <img class="protected-img" src="${escapeHtml(img)}" alt="${escapeHtml(title)} watermarked card preview" draggable="false" />
-          <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(labels[w.category] || w.category)}</span>
-        </div>
-        <div class="wish-body">
+      <article class="wish-card-wrap">
+        ${mediaHtml}
+        <button class="wish-body-btn" type="button" data-open-wish="${escapeHtml(w.id)}">
           <h3 class="wish-title ${isHi ? 'hi' : ''}">${escapeHtml(title)}</h3>
-          <p class="wish-snippet ${isHi ? 'hi' : ''}">${escapeHtml(wish)}</p>
-        </div>
-      </button>
+          <p class="wish-snippet ${isHi ? 'hi' : ''}">${escapeHtml(isBoth ? (w.wish + ' — ' + (w.wishHi || '')) : wish)}</p>
+        </button>
+      </article>
     `;
   }).join('');
 
-  grid.querySelectorAll('[data-wish-id]').forEach((card) => {
-    card.addEventListener('click', () => openWishModal(card.dataset.wishId));
+  grid.querySelectorAll('[data-open-wish]').forEach((el) => {
+    el.addEventListener('click', () => openWishModal(el.dataset.openWish));
+  });
+  grid.querySelectorAll('[data-card-flip]').forEach((scene) => {
+    scene.addEventListener('click', (e) => {
+      if (e.target.closest('[data-quick-flip]')) return;
+      openWishModal(scene.dataset.cardFlip, scene.classList.contains('flipped') ? 'hi' : 'en');
+    });
+  });
+  grid.querySelectorAll('[data-quick-flip]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.quickFlip;
+      const scene = grid.querySelector(`[data-card-flip="${id}"]`);
+      if (scene) {
+        scene.classList.toggle('flipped');
+      } else {
+        openWishModal(id, 'en');
+        requestAnimationFrame(() => {
+          document.getElementById('modalFlipScene')?.classList.add('flipped');
+        });
+      }
+    });
   });
 
   if (moreRow && toggleBtn) {
@@ -310,7 +350,7 @@ function renderWishesGallery() {
       moreRow.style.display = 'flex';
       toggleBtn.textContent = state.showAllWishes
         ? (isHi ? 'कम कार्ड दिखाएँ' : 'Show Fewer Cards')
-        : (isHi ? `सभी ${filtered.length} हिंदी कार्ड देखें` : `Show All ${filtered.length} Cards`);
+        : (isHi ? `सभी ${filtered.length} हिंदी कार्ड देखें` : isBoth ? `Show All ${filtered.length} Combined Cards` : `Show All ${filtered.length} Cards`);
     } else {
       moreRow.style.display = 'none';
     }
@@ -320,21 +360,42 @@ function renderWishesGallery() {
 function openWishModal(wishId, langOverride = null) {
   const wish = state.wishes.find((w) => w.id === wishId);
   if (!wish) return;
-  const lang = langOverride || state.wishLang;
+  const lang = langOverride || state.wishLang; // 'en' | 'hi' | 'both'
   const isHi = lang === 'hi';
+  const isBoth = lang === 'both';
   const catLabel = (isHi ? WISH_CAT_LABELS_HI : WISH_CAT_LABELS)[wish.category] || wish.category;
-  const title = isHi && wish.titleHi ? wish.titleHi : wish.title;
-  const eyebrow = isHi && wish.eyebrowHi ? wish.eyebrowHi : wish.eyebrow;
-  const body = isHi && wish.wishHi ? wish.wishHi : wish.wish;
-  const img = isHi && wish.previewImageHi ? wish.previewImageHi : wish.previewImage;
+  const title = isHi ? (wish.titleHi || wish.title) : wish.title;
+  const eyebrow = isHi ? (wish.eyebrowHi || wish.eyebrow) : wish.eyebrow;
 
-  $('#previewTitle').textContent = `${title} · ${catLabel}`;
+  const mediaBlock = isBoth
+    ? `<img class="protected-img" src="${escapeHtml(wish.previewImageBoth || wish.previewImage)}" alt="${escapeHtml(wish.title)} combined EN+Hindi preview" draggable="false" />`
+    : `<div class="flip-scene modal-size ${isHi ? 'flipped' : ''}" id="modalFlipScene">
+         <div class="flip-inner">
+           <div class="flip-face protected-wrap">
+             <img class="protected-img" src="${escapeHtml(wish.previewImage)}" alt="${escapeHtml(wish.title)} English preview" draggable="false" />
+           </div>
+           <div class="flip-face flip-back protected-wrap">
+             <img class="protected-img" src="${escapeHtml(wish.previewImageHi || wish.previewImage)}" alt="${escapeHtml(wish.titleHi || wish.title)} Hindi preview" draggable="false" />
+           </div>
+         </div>
+       </div>
+       <div style="text-align:center; margin-top:12px;">
+         <button class="btn btn-outline btn-sm" type="button" id="modalFlipBtn">⇄ Flip Card (EN ⇄ हिंदी)</button>
+       </div>`;
+
+  const quoteHtml = isBoth
+    ? `<blockquote class="wish-modal-quote">“${escapeHtml(wish.wish)}”<div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--line); font-family:'Noto Serif Devanagari',serif; font-size:20px; line-height:1.45;">“${escapeHtml(wish.wishHi || '')}”</div></blockquote>`
+    : `<blockquote class="wish-modal-quote ${isHi ? 'hi' : ''}">“${escapeHtml(isHi ? (wish.wishHi || wish.wish) : wish.wish)}”</blockquote>`;
+
+  const copyPayload = isBoth ? `${wish.wish}\n\n${wish.wishHi || ''}` : isHi ? (wish.wishHi || wish.wish) : wish.wish;
+
+  $('#previewTitle').textContent = isBoth ? `${wish.title} · EN + हिंदी` : `${title} · ${catLabel}`;
   $('#previewBody').innerHTML = `
     <div class="preview-layout">
       <div>
-        <img class="protected-img" src="${escapeHtml(img)}" alt="${escapeHtml(title)} preview" draggable="false" />
-        <p style="font-size:12px; color:var(--accent); font-weight:600; margin:10px 0 0;">
-          Watermarked preview. All 50 English + 50 Hindi clean 1080×1080 HD cards unlock inside any paid pack ZIP.
+        ${mediaBlock}
+        <p style="font-size:12px; color:var(--accent); font-weight:600; margin:10px 0 0; text-align:center;">
+          Watermarked preview. All 150 clean HD cards (EN, हिंदी &amp; Combined Both) + 10 open booklets unlock in any pack ZIP.
         </p>
       </div>
       <div>
@@ -342,18 +403,19 @@ function openWishModal(wishId, langOverride = null) {
           <p style="margin:0; font-size:12px; color:var(--accent); font-weight:700; text-transform:uppercase; letter-spacing:0.08em;">
             ${escapeHtml(catLabel)} · ${escapeHtml(eyebrow)}
           </p>
-          <div class="wish-lang-toggle" role="group" aria-label="Switch card language">
-            <button class="wish-lang-btn ${!isHi ? 'active' : ''}" type="button" data-modal-lang="en">English</button>
-            <button class="wish-lang-btn ${isHi ? 'active' : ''}" type="button" data-modal-lang="hi">हिंदी</button>
+          <div class="wish-lang-toggle" role="group" aria-label="Switch card view">
+            <button class="wish-lang-btn ${lang === 'en' ? 'active' : ''}" type="button" data-modal-lang="en">EN</button>
+            <button class="wish-lang-btn ${lang === 'hi' ? 'active' : ''}" type="button" data-modal-lang="hi">हिंदी</button>
+            <button class="wish-lang-btn ${lang === 'both' ? 'active' : ''}" type="button" data-modal-lang="both">Both</button>
           </div>
         </div>
-        <blockquote class="wish-modal-quote ${isHi ? 'hi' : ''}">“${escapeHtml(body)}”</blockquote>
+        ${quoteHtml}
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
-          <button class="btn btn-outline" type="button" id="copyWishTextBtn">${isHi ? 'शुभकामना कॉपी करें' : 'Copy Wish Text'}</button>
-          <button class="btn btn-accent" type="button" id="unlockAll50Btn">${state.isAdmin ? 'Free Admin Unlock' : 'Unlock All 100 HD'}</button>
+          <button class="btn btn-outline" type="button" id="copyWishTextBtn">${isBoth ? 'Copy Both Wishes' : isHi ? 'शुभकामना कॉपी करें' : 'Copy Wish Text'}</button>
+          <button class="btn btn-accent" type="button" id="unlockAll50Btn">${state.isAdmin ? 'Free Admin Unlock' : 'Unlock All 150 HD'}</button>
         </div>
         <p style="font-size:12.5px; color:var(--ink-muted); margin:12px 0 0;">
-          Tip: Every pack (from ₹49) includes all 50 English + 50 Hindi clean HD cards, Hindu deity religious backgrounds, the 12-month 2027 calendar, and 8 transparent WhatsApp stickers!
+          Every pack (from ₹49) includes 50 English + 50 हिंदी + 50 Combined EN+हिंदी cards, Hindu deity backgrounds, 10 folded open-booklet spreads, the 12-month 2027 calendar &amp; stickers!
         </p>
       </div>
     </div>
@@ -361,11 +423,65 @@ function openWishModal(wishId, langOverride = null) {
   $('#previewBody').querySelectorAll('[data-modal-lang]').forEach((btn) => {
     btn.addEventListener('click', () => openWishModal(wishId, btn.dataset.modalLang));
   });
+  $('#modalFlipBtn')?.addEventListener('click', () => {
+    document.getElementById('modalFlipScene')?.classList.toggle('flipped');
+  });
+  $('#modalFlipScene')?.addEventListener('click', () => {
+    document.getElementById('modalFlipScene')?.classList.toggle('flipped');
+  });
   $('#copyWishTextBtn').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(body); } catch { /* ignore */ }
-    showToast(isHi ? 'शुभकामना कॉपी हो गई!' : 'Wish text copied!');
+    try { await navigator.clipboard.writeText(copyPayload); } catch { /* ignore */ }
+    showToast(isBoth ? 'English + Hindi wish copied!' : isHi ? 'शुभकामना कॉपी हो गई!' : 'Wish text copied!');
   });
   $('#unlockAll50Btn').addEventListener('click', () => {
+    closeAllOverlays();
+    if (state.isAdmin) window.location.href = '/admin';
+    else location.hash = '#catalog';
+  });
+  openModal('previewModal');
+}
+
+function renderFoldedSpreads() {
+  const grid = $('#foldedGrid');
+  if (!grid || !state.foldedCards.length) return;
+  grid.innerHTML = state.foldedCards.map((fc) => `
+    <button class="folded-card" type="button" data-folded-id="${escapeHtml(fc.id)}">
+      <div class="protected-wrap">
+        <img class="protected-img" src="${escapeHtml(fc.previewImage)}" alt="${escapeHtml(fc.title)} folded spread preview" draggable="false" />
+      </div>
+      <div class="folded-card-meta">
+        <strong>${escapeHtml(fc.title)}</strong>
+        <span>${fc.kind === 'deity' ? 'Deity Booklet' : 'Festive Spread'} · EN + हिंदी</span>
+      </div>
+    </button>
+  `).join('');
+  grid.querySelectorAll('[data-folded-id]').forEach((btn) => {
+    btn.addEventListener('click', () => openFoldedModal(btn.dataset.foldedId));
+  });
+}
+
+function openFoldedModal(id) {
+  const fc = state.foldedCards.find((x) => x.id === id);
+  if (!fc) return;
+  $('#previewTitle').textContent = `${fc.title} · Open Booklet`;
+  $('#previewBody').innerHTML = `
+    <div>
+      <img class="protected-img" src="${escapeHtml(fc.previewImage)}" alt="${escapeHtml(fc.title)}" style="width:100%; border-radius:10px; border:1px solid var(--line);" draggable="false" />
+      <blockquote class="wish-modal-quote" style="margin-top:16px;">
+        “${escapeHtml(fc.enWish)}”
+        <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line); font-family:'Noto Serif Devanagari',serif; font-size:20px; line-height:1.45;">“${escapeHtml(fc.hiWish)}”</div>
+      </blockquote>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn btn-outline" type="button" id="copyFoldedBtn">Copy Both Wishes</button>
+        <button class="btn btn-accent" type="button" id="unlockFoldedBtn">${state.isAdmin ? 'Free Admin Unlock' : 'Buy Pack to Unlock All 10 HD Spreads'}</button>
+      </div>
+    </div>
+  `;
+  $('#copyFoldedBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(`${fc.enWish}\n\n${fc.hiWish}`); } catch { /* ignore */ }
+    showToast('English + Hindi wish copied!');
+  });
+  $('#unlockFoldedBtn').addEventListener('click', () => {
     closeAllOverlays();
     if (state.isAdmin) window.location.href = '/admin';
     else location.hash = '#catalog';
@@ -1158,12 +1274,14 @@ async function init() {
     }
   });
 
-  const [cfg, wishesResp] = await Promise.all([
+  const [cfg, wishesResp, foldedResp] = await Promise.all([
     fetch('/api/public-config').then((r) => r.json()),
-    fetch('/api/wishes-catalog').then((r) => r.ok ? r.json() : { wishes: [] }).catch(() => ({ wishes: [] }))
+    fetch('/api/wishes-catalog').then((r) => r.ok ? r.json() : { wishes: [] }).catch(() => ({ wishes: [] })),
+    fetch('/api/folded-cards').then((r) => r.ok ? r.json() : { cards: [] }).catch(() => ({ cards: [] }))
   ]);
   state.packs = cfg.catalog;
   state.wishes = Array.isArray(wishesResp.wishes) ? wishesResp.wishes : [];
+  state.foldedCards = Array.isArray(foldedResp.cards) ? foldedResp.cards : [];
   state.upi = cfg.upi;
   state.paymentMode = cfg.paymentMode || 'upi_fallback';
 
@@ -1179,6 +1297,7 @@ async function init() {
   renderCatalog();
   initWishesGallery();
   renderWishesGallery();
+  renderFoldedSpreads();
   renderCalendarPeek();
   updateCartUI();
   syncStudioPackButton();

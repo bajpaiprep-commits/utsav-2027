@@ -12,6 +12,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 
 const { UPI_CONFIG, ADMIN_EMAILS, PACKS, getPackById, getPublicCatalog } = require('./lib/catalog');
 const { WISHES_50, getPublicWishes } = require('./lib/wishes50');
+const { FOLDED_CARDS } = require('./lib/foldedCards');
 const {
   buildCalendar2027HTML,
   buildTrackerHTML,
@@ -335,7 +336,8 @@ function buildWishesGalleryHTML(buyerEmail) {
       titleHi: w.titleHi,
       eyebrowHi: w.eyebrowHi,
       wishHi: w.wishHi,
-      fileHi: `./hindi/${w.category}/${w.id}-hi.jpg`
+      fileHi: `./hindi/${w.category}/${w.id}-hi.jpg`,
+      fileBoth: `./both-en-hi/${w.category}/${w.id}-both.jpg`
     }))
   ).replace(/</g, '\\u003c');
 
@@ -344,7 +346,7 @@ function buildWishesGalleryHTML(buyerEmail) {
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Utsav ’27 — 100 New Year 2027 Wishes &amp; Blessing Cards (English + Hindi)</title>
+<title>Utsav ’27 — 150 New Year 2027 Wishes &amp; Blessing Cards (EN, हिंदी &amp; Combined)</title>
 <style>
   body{margin:0;background:#faf7f2;color:#191614;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans Devanagari',sans-serif;padding:32px 20px}
   .wrap{max-width:1160px;margin:0 auto}
@@ -355,30 +357,37 @@ function buildWishesGalleryHTML(buyerEmail) {
   .tab,.lbtn{padding:8px 14px;border-radius:999px;border:1px solid rgba(25,22,20,.2);background:#fff;cursor:pointer;font-size:13px;font-weight:600}
   .tab.active{background:#191614;color:#faf7f2;border-color:#191614}
   .lbtn.active{background:#c44527;color:#fff;border-color:#c44527}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
   .card{background:#fff;border:1px solid rgba(25,22,20,.1);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
-  .card img{width:100%;aspect-ratio:1/1;object-fit:cover;display:block}
+  .flip-scene{perspective:1000px;width:100%;aspect-ratio:1/1;position:relative;cursor:pointer}
+  .flip-inner{width:100%;height:100%;position:relative;transform-style:preserve-3d;transition:transform .55s cubic-bezier(.22,.61,.36,1)}
+  .flip-scene.flipped .flip-inner{transform:rotateY(180deg)}
+  .flip-face{position:absolute;inset:0;backface-visibility:hidden}
+  .flip-back{transform:rotateY(180deg)}
+  .flip-face img{width:100%;height:100%;object-fit:cover;display:block}
+  .card img.single{width:100%;aspect-ratio:1/1;object-fit:cover;display:block}
   .body{padding:14px;flex:1;display:flex;flex-direction:column}
   .cat{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#c44527;margin-bottom:4px}
   .t{font-family:Georgia,'Noto Serif Devanagari',serif;font-size:20px;margin:0 0 6px}
   .w{font-size:13px;line-height:1.45;color:#433e38;margin:0 0 12px;flex:1}
-  .actions{display:flex;gap:8px}
-  .btn{flex:1;text-align:center;padding:7px 10px;border-radius:6px;border:1px solid rgba(25,22,20,.2);background:#faf7f2;color:#191614;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer}
+  .actions{display:flex;gap:6px;flex-wrap:wrap}
+  .btn{flex:1;text-align:center;padding:7px 9px;border-radius:6px;border:1px solid rgba(25,22,20,.2);background:#faf7f2;color:#191614;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;white-space:nowrap}
   .btn:hover{background:#191614;color:#fff}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>100 New Year 2027 Wishes &amp; Blessing Cards</h1>
-  <p class="sub">Clean HD bilingual edition (50 English + 50 Hindi, Hindu deity religious backgrounds) licensed to <strong>${escHtml(buyerEmail)}</strong>.</p>
+  <h1>150 New Year 2027 Wishes &amp; Blessing Cards</h1>
+  <p class="sub">Clean HD edition (50 English + 50 हिंदी + 50 Combined EN &amp; हिंदी on the same page, with Hindu deity religious backgrounds) licensed to <strong>${escHtml(buyerEmail)}</strong>. Click any card image to <strong>Flip EN ⇄ हिंदी</strong>!</p>
   <div class="bar">
     <div class="tabs" id="tabs">
       <button class="tab active" data-cat="all">All 50</button>
       ${Object.entries(catMetaEn).map(([k, v]) => `<button class="tab" data-cat="${k}">${v}</button>`).join('')}
     </div>
     <div class="lang">
-      <button class="lbtn active" data-lang="en">English</button>
-      <button class="lbtn" data-lang="hi">हिंदी (Hindi)</button>
+      <button class="lbtn" data-lang="en">English</button>
+      <button class="lbtn" data-lang="hi">हिंदी</button>
+      <button class="lbtn active" data-lang="both">Both (EN + हिंदी)</button>
     </div>
   </div>
   <div class="grid" id="grid"></div>
@@ -387,25 +396,34 @@ function buildWishesGalleryHTML(buyerEmail) {
   const CARDS = ${cardsJson};
   const LABELS_EN = ${JSON.stringify(catMetaEn)};
   const LABELS_HI = ${JSON.stringify(catMetaHi)};
-  let curCat = 'all', curLang = 'en';
+  let curCat = 'all', curLang = 'both';
   function render(){
     const LABELS = curLang === 'hi' ? LABELS_HI : LABELS_EN;
     const list = curCat==='all' ? CARDS : CARDS.filter(c=>c.category===curCat);
     document.getElementById('grid').innerHTML = list.map(c => {
-      const t = curLang === 'hi' ? c.titleHi : c.title;
-      const w = curLang === 'hi' ? c.wishHi : c.wish;
-      const f = curLang === 'hi' ? c.fileHi : c.file;
-      return '<article class="card">' +
-        '<img src="'+f+'" alt="'+t.replace(/"/g,'&quot;')+'"/>' +
+      const t = curLang === 'hi' ? c.titleHi : curLang === 'both' ? (c.title + ' / ' + c.titleHi) : c.title;
+      const w = curLang === 'hi' ? c.wishHi : curLang === 'both' ? (c.wish + ' — ' + c.wishHi) : c.wish;
+      const f = curLang === 'hi' ? c.fileHi : curLang === 'both' ? c.fileBoth : c.file;
+      const media = curLang === 'both'
+        ? '<img class="single" src="'+f+'" alt="'+t.replace(/"/g,'&quot;')+'"/>'
+        : '<div class="flip-scene '+(curLang==='hi'?'flipped':'')+'" data-flip="'+c.id+'"><div class="flip-inner"><div class="flip-face"><img src="'+c.file+'" alt="'+c.title.replace(/"/g,'&quot;')+'"/></div><div class="flip-face flip-back"><img src="'+c.fileHi+'" alt="'+c.titleHi.replace(/"/g,'&quot;')+'"/></div></div></div>';
+      const copyTxt = curLang === 'hi' ? c.wishHi : curLang === 'both' ? (c.wish + '\\n\\n' + c.wishHi) : c.wish;
+      return '<article class="card">' + media +
         '<div class="body"><div class="cat">'+(LABELS[c.category]||c.category)+'</div>' +
         '<h2 class="t">'+t+'</h2><p class="w">'+w+'</p>' +
-        '<div class="actions"><button class="btn" data-copy="'+c.id+'">'+(curLang==='hi'?'कॉपी करें':'Copy Wish')+'</button>' +
-        '<a class="btn" href="'+f+'" download="'+c.id+(curLang==='hi'?'-hi':'')+'.jpg">'+(curLang==='hi'?'HD सेव करें':'Save HD JPG')+'</a></div></div></article>';
+        '<div class="actions"><button class="btn" data-copy="'+c.id+'">Copy</button>' +
+        (curLang !== 'both' ? '<button class="btn" data-flipbtn="'+c.id+'">⇄ Flip</button>' : '') +
+        '<a class="btn" href="'+f+'" download="'+c.id+(curLang==='hi'?'-hi':curLang==='both'?'-both':'')+'.jpg">Save HD</a></div></div></article>';
     }).join('');
     document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{
       const found=CARDS.find(x=>x.id===b.dataset.copy);
-      const txt=found ? (curLang==='hi'?found.wishHi:found.wish) : '';
-      if(txt && navigator.clipboard){ navigator.clipboard.writeText(txt); b.textContent=curLang==='hi'?'कॉपी हो गया!':'Copied!'; setTimeout(()=>b.textContent=curLang==='hi'?'कॉपी करें':'Copy Wish',1200); }
+      const txt=found ? (curLang==='hi'?found.wishHi:curLang==='both'?(found.wish+'\\n\\n'+found.wishHi):found.wish) : '';
+      if(txt && navigator.clipboard){ navigator.clipboard.writeText(txt); b.textContent='Copied!'; setTimeout(()=>b.textContent='Copy',1200); }
+    });
+    document.querySelectorAll('[data-flip],[data-flipbtn]').forEach(el=>el.onclick=()=>{
+      const id = el.dataset.flip || el.dataset.flipbtn;
+      const sc = document.querySelector('[data-flip="'+id+'"]');
+      if(sc) sc.classList.toggle('flipped');
     });
   }
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
@@ -422,14 +440,22 @@ function buildWishesGalleryHTML(buyerEmail) {
 </html>`;
 }
 
-// Public watermarked 50 English + 50 Hindi Wishes & Blessing Cards catalog (zero master paths exposed)
+// Public watermarked 150 Wishes & Blessing Cards catalog (50 EN + 50 HI + 50 Combined EN+HI; zero master paths exposed)
 app.get('/api/wishes-catalog', (_req, res) => {
   res.json({
     count: WISHES_50.length,
-    totalCards: WISHES_50.length * 2,
-    languages: ['en', 'hi'],
+    totalCards: WISHES_50.length * 3,
+    languages: ['en', 'hi', 'both'],
     categories: ['happy', 'blessings', 'enjoyable', 'religious', 'unique'],
     wishes: getPublicWishes()
+  });
+});
+
+// Public watermarked 10 Open-Booklet Folded Greeting Card Spreads (1440x900 landscape, EN + Hindi)
+app.get('/api/folded-cards', (_req, res) => {
+  res.json({
+    count: FOLDED_CARDS.length,
+    cards: FOLDED_CARDS
   });
 });
 
@@ -1255,7 +1281,7 @@ async function streamVaultZip(res, opts) {
     }
   }
 
-  // All 100 Clean Unwatermarked New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi, Hindu deity religious backgrounds)
+  // All 150 Clean Unwatermarked New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi + 50 Combined EN+HI, Hindu deity religious backgrounds)
   for (const card of WISHES_50) {
     const enPath = path.join(PRIVATE_ASSETS, card.masterFile);
     if (fs.existsSync(enPath)) {
@@ -1267,10 +1293,26 @@ async function streamVaultZip(res, opts) {
         archive.file(hiPath, { name: `50-wishes-cards/hindi/${card.category}/${card.id}-hi.jpg` });
       }
     }
+    if (card.masterFileBoth) {
+      const bothPath = path.join(PRIVATE_ASSETS, card.masterFileBoth);
+      if (fs.existsSync(bothPath)) {
+        archive.file(bothPath, { name: `50-wishes-cards/both-en-hi/${card.category}/${card.id}-both.jpg` });
+      }
+    }
   }
   archive.append(buildWishesGalleryHTML(buyerEmail), {
     name: '50-wishes-cards/INDEX-GALLERY.html'
   });
+
+  // 10 Open-Booklet Folded Greeting Card Spreads (English + Hindi + Crimson/Gold & Hindu Deity art)
+  const foldedDir = path.join(PRIVATE_ASSETS, 'folded-cards');
+  if (fs.existsSync(foldedDir)) {
+    for (const f of fs.readdirSync(foldedDir).sort()) {
+      if (f.endsWith('.jpg')) {
+        archive.file(path.join(foldedDir, f), { name: `folded-greeting-cards/${f}` });
+      }
+    }
+  }
 
   // Per-pack HD master artwork + 2027 Printable Calendar + Resolution Sheet + Vouchers + Emojis + Wallpapers
   for (const pack of expanded) {
@@ -1310,7 +1352,8 @@ async function streamVaultZip(res, opts) {
     '',
     'CONTENTS INCLUDED:',
     '- Clean unwatermarked HD greeting card artwork',
-    '- 100 New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi, with Hindu God & Goddess backgrounds on religious cards) + bilingual INDEX-GALLERY.html',
+    '- 150 New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi + 50 Combined EN+Hindi on the same page, Hindu deity backgrounds on religious cards) + bilingual 3D-flip INDEX-GALLERY.html',
+    '- 10 Open-Booklet Folded Greeting Card Spreads (1440x900 landscape, crimson & gold festive + Hindu deity editions)',
     '- Full 12-month Jan-Dec 2027 Printable A4 Landscape Calendar (for every pack!)',
     '- 1-Page tailored 2027 resolution/wealth tracker',
     '- 4 printable couple/bestie/team gift coupons',
