@@ -11,12 +11,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=202712" />
+  <link rel="stylesheet" href="/styles.css?v=202713" />
 </head>
 <body>
   <div class="promo-strip">
-    <strong>Spread the Love ’27</strong> · Buy 1, Gift 1 Free · Every pack includes <strong>150 Wish Cards (EN, हिंदी &amp; Both)</strong> + <strong>10 Folded Booklets</strong> + <strong>12-Mo Calendar</strong>.
-    <a href="#free-drop">Claim Free Sticker</a>
+    <strong>Spread the Love ’27</strong> · Buy 1, Gift 1 Free · <strong>Cards-Only Mega Pack ₹79</strong> (All 150 Cards + 3D Flip + 10 Booklets) · Full Age Packs from ₹49.
+    <a href="#cards-mega">Buy Cards Mega</a>
   </div>
 
   <header class="site-header">
@@ -28,8 +28,8 @@
 
       <nav class="nav-links" aria-label="Primary">
         <a href="#catalog">Packs</a>
+        <a href="#cards-mega">Cards Mega</a>
         <a href="#flip-showcase">3D Flip</a>
-        <a href="#wishes-50">150 Cards</a>
         <a href="#folded-spreads">Booklets</a>
         <a href="#studio">Studio</a>
         <a href="#calendar-peek">Calendar</a>
@@ -58,7 +58,7 @@
             Pocket-friendly 2027 greeting cards, <strong>150 wish &amp; blessing cards (English, हिंदी &amp; Combined Both on the same page)</strong> with Hindu deity backgrounds, <strong>10 open-booklet folded spreads</strong>, flip-card previews, stickers &amp; <strong>12-month 2027 calendars</strong>.
           </p>
           <div class="hero-cta-row">
-            <a class="btn btn-accent btn-lg" href="#catalog">Browse 2027 Packs — From ₹49</a>
+            <a class="btn btn-accent btn-lg" href="#cards-mega">Cards-Only Mega — ₹79</a>
             <a class="btn btn-outline btn-lg" href="#flip-showcase">⇄ Try 3D Flip Cards</a>
           </div>
           <div class="hero-metrics tabular">
@@ -72,7 +72,7 @@
             </div>
             <div class="hero-metric">
               <strong>12-Mo Calendar</strong>
-              <span>Included in every pack</span>
+              <span>Included in every age pack</span>
             </div>
           </div>
         </div>
@@ -107,7 +107,7 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <p class="section-kicker">Age-Segmented Catalog · Calendar Included in All</p>
+            <p class="section-kicker">Age-Segmented Catalog · Calendar Included in Age Packs</p>
             <h2 class="section-title">Pocket-friendly packs for every age.</h2>
             <p class="section-desc">
               Every preview below is watermarked. After your UPI payment to <code>srijanbajpai24@ybl</code> is verified on the backend, your clean HD ZIP vault unlocks automatically.
@@ -118,6 +118,7 @@
 
         <div class="filter-bar" role="tablist" aria-label="Filter packs by age group">
           <button class="filter-tab active" data-filter="all" type="button" role="tab" aria-selected="true">All Packs</button>
+          <button class="filter-tab" data-filter="cards" type="button" role="tab" aria-selected="false">Cards Only · ₹79</button>
           <button class="filter-tab" data-filter="18-20" type="button" role="tab" aria-selected="false">18–20 · ₹49</button>
           <button class="filter-tab" data-filter="20-25" type="button" role="tab" aria-selected="false">20–25 · ₹99</button>
           <button class="filter-tab" data-filter="25-30" type="button" role="tab" aria-selected="false">25–30 · ₹149</button>
@@ -141,7 +142,47 @@
               Every card comes in <strong>English</strong>, <strong>हिंदी</strong>, and <strong>Combined (English on top, हिंदी below)</strong> — with <strong>Hindu God &amp; Goddess backgrounds</strong> on all religious cards! Tap <strong>⇄ Flip</strong> on any card to rotate between English and Hindi.
             </p>
           </div>
-          <a class="btn btn-accent btn-sm" href="#catalog">Unlock All 150 + Booklets — ₹49</a>
+          <button class="btn btn-accent btn-sm" id="buyCardsMegaTopBtn" type="button">Buy Cards Mega — ₹79</button>
+        </div>
+
+        <!-- Dedicated Mega Cards-Only Purchase Showcase -->
+        <div class="cards-mega-banner" id="cards-mega">
+          <div class="cards-mega-collage" aria-label="Watermarked preview collage of Cards-Only Mega Pack">
+            <div class="cm-tile protected-wrap">
+              <img class="protected-img" src="/assets/wishes-50-both/religious-01-both.jpg" alt="Shri Ganesha bilingual EN+Hindi card preview" draggable="false" />
+            </div>
+            <div class="cm-tile protected-wrap">
+              <img class="protected-img" src="/assets/wishes-50-both/religious-04-both.jpg" alt="Radha Krishna bilingual EN+Hindi card preview" draggable="false" />
+            </div>
+            <div class="cm-tile cm-tile-wide protected-wrap">
+              <img class="protected-img" src="/assets/folded-cards/fold-01-classic-red-gold.jpg" alt="Crimson and gold open-booklet folded spread preview" draggable="false" />
+            </div>
+          </div>
+
+          <div class="cards-mega-info">
+            <p class="section-kicker" style="margin-bottom:6px;">Mega Cards-Only Edition · No Clutter</p>
+            <h3>Just want every card &amp; 3D flip card?</h3>
+            <p class="cm-lead">
+              Skip the planners, calendars, and extras. Unlock every single clean unwatermarked HD card, the offline 3D Flip gallery (<strong>EN ⇄ हिंदी</strong>), and all 10 Open-Booklet spreads in one instant <code>.ZIP</code> vault.
+            </p>
+            <div class="cards-mega-pills">
+              <span class="cards-mega-pill">50 English HD</span>
+              <span class="cards-mega-pill">50 हिंदी HD</span>
+              <span class="cards-mega-pill">50 Combined EN+हिंदी</span>
+              <span class="cards-mega-pill">3D Flip Gallery</span>
+              <span class="cards-mega-pill">10 Open Booklets</span>
+              <span class="cards-mega-pill">Hindu Deity Art</span>
+            </div>
+            <div class="cards-mega-price-row tabular">
+              <strong id="cardsMegaPriceLabel">₹79</strong>
+              <s>₹399</s>
+              <span class="cards-mega-save">80% Off · Cards Only</span>
+            </div>
+            <div class="cards-mega-actions">
+              <button class="btn btn-accent btn-lg" id="buyCardsMegaBtn" type="button">Buy All Cards &amp; Flip Pack — ₹79</button>
+              <a class="btn btn-outline btn-lg" href="#flip-showcase">⇄ Try 3D Flip</a>
+            </div>
+          </div>
         </div>
 
         <!-- Dedicated Interactive 3D Flip Cards Spotlight (always visible!) -->
@@ -439,6 +480,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/app.js?v=202712"></script>
+  <script type="module" src="/app.js?v=202713"></script>
 </body>
 </html>

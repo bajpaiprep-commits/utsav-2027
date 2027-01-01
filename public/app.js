@@ -145,6 +145,12 @@ async function refreshAccountStatus() {
     $('#claimSubmitBtn').textContent = 'Sign in & Claim 1 Free Sticker';
     const refBox = $('#referralBox');
     if (refBox) refBox.style.display = 'none';
+    const cmPrice = $('#cardsMegaPriceLabel');
+    const cmBtn = $('#buyCardsMegaBtn');
+    const cmTop = $('#buyCardsMegaTopBtn');
+    if (cmPrice) cmPrice.textContent = '₹79';
+    if (cmBtn) cmBtn.textContent = 'Buy All Cards & Flip Pack — ₹79';
+    if (cmTop) cmTop.textContent = 'Buy Cards Mega — ₹79';
     return;
   }
 
@@ -158,6 +164,12 @@ async function refreshAccountStatus() {
     state.isAdmin = Boolean(me.isAdmin);
     state.referral = me.referral || null;
     $('#adminBtn').style.display = state.isAdmin ? 'inline-flex' : 'none';
+    const cmPrice = $('#cardsMegaPriceLabel');
+    const cmBtn = $('#buyCardsMegaBtn');
+    const cmTop = $('#buyCardsMegaTopBtn');
+    if (cmPrice) cmPrice.textContent = state.isAdmin ? '₹0' : '₹79';
+    if (cmBtn) cmBtn.textContent = state.isAdmin ? 'Unlock All Cards Free (Admin)' : 'Buy All Cards & Flip Pack — ₹79';
+    if (cmTop) cmTop.textContent = state.isAdmin ? 'Unlock Cards Free (Admin)' : 'Buy Cards Mega — ₹79';
     updateCartUI();
     if (me.freeSticker?.claimed && me.freeSticker.downloadUrl) {
       const box = $('#claimResult');
@@ -426,8 +438,7 @@ function openWishModal(wishId, langOverride = null) {
   });
   $('#unlockAll50Btn').addEventListener('click', () => {
     closeAllOverlays();
-    if (state.isAdmin) window.location.href = '/admin';
-    else location.hash = '#catalog';
+    addToCart('pack-cards-mega', true);
   });
   openModal('previewModal');
 }
@@ -464,7 +475,7 @@ function openFoldedModal(id) {
       </blockquote>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
         <button class="btn btn-outline" type="button" id="copyFoldedBtn">Copy Both Wishes</button>
-        <button class="btn btn-accent" type="button" id="unlockFoldedBtn">${state.isAdmin ? 'Free Admin Unlock' : 'Buy Pack to Unlock All 10 HD Spreads'}</button>
+        <button class="btn btn-accent" type="button" id="unlockFoldedBtn">${state.isAdmin ? 'Unlock All Cards Free (Admin)' : 'Buy Cards Mega — ₹79'}</button>
       </div>
     </div>
   `;
@@ -474,8 +485,7 @@ function openFoldedModal(id) {
   });
   $('#unlockFoldedBtn').addEventListener('click', () => {
     closeAllOverlays();
-    if (state.isAdmin) window.location.href = '/admin';
-    else location.hash = '#catalog';
+    addToCart('pack-cards-mega', true);
   });
   openModal('previewModal');
 }
@@ -1360,6 +1370,8 @@ async function init() {
   ['#recipientInput', '#messageInput', '#senderInput'].forEach((sel) => $(sel).addEventListener('input', renderCanvas));
   $('#addStudioPackBtn').addEventListener('click', () => addToCart(state.studioPackId, true));
   $('#addMegaFromCalBtn').addEventListener('click', () => addToCart('pack-mega', true));
+  $('#buyCardsMegaBtn')?.addEventListener('click', () => addToCart('pack-cards-mega', true));
+  $('#buyCardsMegaTopBtn')?.addEventListener('click', () => addToCart('pack-cards-mega', true));
 
   // Nav & Overlay events
   $('#authBtn').addEventListener('click', async () => {

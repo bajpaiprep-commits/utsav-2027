@@ -1246,6 +1246,9 @@ app.get('/api/free-sticker/download', downloadLimiter, async (req, res) => {
 
 async function streamVaultZip(res, opts) {
   const { orderId, buyerEmail, totalInr, packTitles, expanded, giftFree, giftRecipient, isBulk, includeBonusAuto } = opts;
+  const nonCardPacks = expanded.filter((p) => !p.cardsOnly);
+  const cardsOnly = expanded.length > 0 && nonCardPacks.length === 0;
+
   const archive = new ZipArchive({ zlib: { level: 6 } });
   archive.on('error', (err) => {
     console.error('Archive error:', err.message);
@@ -1258,25 +1261,27 @@ async function streamVaultZip(res, opts) {
   res.setHeader('Cache-Control', 'no-store');
   archive.pipe(res);
 
-  // Master sticker sheets + all 8 standalone transparent 512x512 WhatsApp stickers
-  const stickerEntries = [
-    ['stickers.jpg', 'stickers/classic-sticker-sheet-hd.jpg'],
-    ['stickers-festive-hd.jpg', 'stickers/festive-indian-sticker-sheet-hd.jpg'],
-    ['stickers-hustle-hd.jpg', 'stickers/hustle-travel-sticker-sheet-hd.jpg'],
-    ['free-reward-sticker.png', 'stickers/00-firework-burst-512-transparent.png']
-  ];
-  if (includeBonusAuto) {
-    stickerEntries.push(['referral-bonus-sticker.png', 'stickers/00-bonus-festive-auto-512-transparent.png']);
-  }
-  for (const [srcName, zipName] of stickerEntries) {
-    const fp = path.join(PRIVATE_ASSETS, srcName);
-    if (fs.existsSync(fp)) archive.file(fp, { name: zipName });
-  }
-  const stickerDir = path.join(PRIVATE_ASSETS, 'stickers');
-  if (fs.existsSync(stickerDir)) {
-    for (const f of fs.readdirSync(stickerDir).sort()) {
-      if (f.endsWith('.png')) {
-        archive.file(path.join(stickerDir, f), { name: `stickers/whatsapp-512-transparent/${f}` });
+  // Master sticker sheets + all 8 standalone transparent 512x512 WhatsApp stickers (included on non-cards-only packs)
+  if (!cardsOnly) {
+    const stickerEntries = [
+      ['stickers.jpg', 'stickers/classic-sticker-sheet-hd.jpg'],
+      ['stickers-festive-hd.jpg', 'stickers/festive-indian-sticker-sheet-hd.jpg'],
+      ['stickers-hustle-hd.jpg', 'stickers/hustle-travel-sticker-sheet-hd.jpg'],
+      ['free-reward-sticker.png', 'stickers/00-firework-burst-512-transparent.png']
+    ];
+    if (includeBonusAuto) {
+      stickerEntries.push(['referral-bonus-sticker.png', 'stickers/00-bonus-festive-auto-512-transparent.png']);
+    }
+    for (const [srcName, zipName] of stickerEntries) {
+      const fp = path.join(PRIVATE_ASSETS, srcName);
+      if (fs.existsSync(fp)) archive.file(fp, { name: zipName });
+    }
+    const stickerDir = path.join(PRIVATE_ASSETS, 'stickers');
+    if (fs.existsSync(stickerDir)) {
+      for (const f of fs.readdirSync(stickerDir).sort()) {
+        if (f.endsWith('.png')) {
+          archive.file(path.join(stickerDir, f), { name: `stickers/whatsapp-512-transparent/${f}` });
+        }
       }
     }
   }
@@ -1315,7 +1320,7 @@ async function streamVaultZip(res, opts) {
   }
 
   // Per-pack HD master artwork + 2027 Printable Calendar + Resolution Sheet + Vouchers + Emojis + Wallpapers
-  for (const pack of expanded) {
+  for (const pack of nonCardPacks) {
     const folder = pack.id;
     const artPath = path.join(PRIVATE_ASSETS, pack.masterFile);
     if (fs.existsSync(artPath)) {
@@ -1341,6 +1346,23 @@ async function streamVaultZip(res, opts) {
     });
   }
 
+  const contentsLines = cardsOnly
+    ? [
+        '- 150 New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi + 50 Combined EN+Hindi on the same page, Hindu deity backgrounds on religious cards)',
+        '- Interactive offline 3D Flip Card Gallery (50-wishes-cards/INDEX-GALLERY.html — flip EN <-> Hindi)',
+        '- 10 Open-Booklet Folded Greeting Card Spreads (1440x900 landscape, crimson & gold festive + Hindu deity editions)'
+      ]
+    : [
+        '- Clean unwatermarked HD greeting card artwork',
+        '- 150 New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi + 50 Combined EN+Hindi on the same page, Hindu deity backgrounds on religious cards) + bilingual 3D-flip INDEX-GALLERY.html',
+        '- 10 Open-Booklet Folded Greeting Card Spreads (1440x900 landscape, crimson & gold festive + Hindu deity editions)',
+        '- Full 12-month Jan-Dec 2027 Printable A4 Landscape Calendar (for every pack!)',
+        '- 1-Page tailored 2027 resolution/wealth tracker',
+        '- 4 printable couple/bestie/team gift coupons',
+        '- Custom emoji suite SVG & WhatsApp/Telegram sticker sheets + transparent 512x512 PNG stickers',
+        '- HD Phone (1080x1920) & Desktop (1920x1080) 2027 wallpapers'
+      ];
+
   const licenseText = [
     "UTSAV '27 — VERIFIED LICENSE & RECEIPT",
     `Order ID: ${orderId}`,
@@ -1351,14 +1373,7 @@ async function streamVaultZip(res, opts) {
     `Buy 1, Gift 1 Free: ${giftFree ? `Yes (${giftRecipient || '1 Bonus Personal Copy'})` : 'No'}`,
     '',
     'CONTENTS INCLUDED:',
-    '- Clean unwatermarked HD greeting card artwork',
-    '- 150 New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi + 50 Combined EN+Hindi on the same page, Hindu deity backgrounds on religious cards) + bilingual 3D-flip INDEX-GALLERY.html',
-    '- 10 Open-Booklet Folded Greeting Card Spreads (1440x900 landscape, crimson & gold festive + Hindu deity editions)',
-    '- Full 12-month Jan-Dec 2027 Printable A4 Landscape Calendar (for every pack!)',
-    '- 1-Page tailored 2027 resolution/wealth tracker',
-    '- 4 printable couple/bestie/team gift coupons',
-    '- Custom emoji suite SVG & WhatsApp/Telegram sticker sheets + transparent 512x512 PNG stickers',
-    '- HD Phone (1080x1920) & Desktop (1920x1080) 2027 wallpapers',
+    ...contentsLines,
     '',
     isBulk
       ? 'COMMERCIAL BULK LICENSE: Approved for 25-50 team, gym, college, or client greetings.'
@@ -1369,7 +1384,7 @@ async function streamVaultZip(res, opts) {
   await archive.finalize();
 }
 
-// Verified Admin Free Master Vault Download (all 7 packs, 100 EN+HI cards, deity backgrounds, calendars, all stickers)
+// Verified Admin Free Master Vault Download (all non-cards-only packs + 150 EN/HI/Both cards + 10 booklets + all stickers)
 app.get('/api/admin/download-all', downloadLimiter, async (req, res) => {
   const token = String(req.query.token || '');
   const uidParam = String(req.query.uid || '');
@@ -1377,12 +1392,13 @@ app.get('/api/admin/download-all', downloadLimiter, async (req, res) => {
     return res.status(403).json({ error: 'Admin download link expired or invalid. Refresh /admin.' });
   }
   try {
+    const fullPacks = PACKS.filter((p) => !p.cardsOnly);
     await streamVaultZip(res, {
       orderId: 'ADMIN-ALL-MASTER',
       buyerEmail: 'Admin Free Access',
       totalInr: 0,
       packTitles: PACKS.map((p) => p.title),
-      expanded: PACKS,
+      expanded: fullPacks,
       giftFree: true,
       giftRecipient: 'Admin Team',
       isBulk: true,

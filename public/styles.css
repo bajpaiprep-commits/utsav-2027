@@ -2450,6 +2450,128 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
+/* ── Dedicated Mega Cards-Only Showcase Banner ── */
+.cards-mega-banner {
+  display: grid;
+  grid-template-columns: 0.96fr 1.04fr;
+  gap: 36px;
+  align-items: center;
+  background: linear-gradient(135deg, #fffdf9 0%, #f8efe1 100%);
+  border: 1px solid rgba(158, 118, 40, 0.34);
+  border-radius: var(--radius-lg);
+  padding: 32px;
+  margin-bottom: 34px;
+  box-shadow: var(--shadow-md);
+}
+
+.cards-mega-collage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.cards-mega-collage .cm-tile {
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+.cards-mega-collage .cm-tile img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  display: block;
+}
+
+.cards-mega-collage .cm-tile-wide {
+  grid-column: 1 / -1;
+}
+
+.cards-mega-collage .cm-tile-wide img {
+  aspect-ratio: 16 / 10;
+}
+
+.cards-mega-info h3 {
+  font-family: var(--font-display);
+  font-size: clamp(30px, 3.6vw, 42px);
+  font-weight: 400;
+  line-height: 1.06;
+  margin: 0 0 10px;
+  color: var(--ink);
+}
+
+.cards-mega-info p.cm-lead {
+  margin: 0 0 16px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.cards-mega-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 20px;
+}
+
+.cards-mega-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid rgba(158, 118, 40, 0.28);
+  color: var(--ink);
+}
+
+.cards-mega-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.cards-mega-price-row strong {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.cards-mega-price-row s {
+  font-size: 16px;
+  color: var(--ink-muted);
+}
+
+.cards-mega-save {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.cards-mega-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .cards-mega-banner {
+    grid-template-columns: 1fr;
+    padding: 22px;
+    gap: 24px;
+  }
+}
+
+
 
 
 
