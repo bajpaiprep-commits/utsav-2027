@@ -156,7 +156,7 @@ async function handleUser(u) {
     dash.style.display = 'none';
     authCard.style.display = 'block';
     authCard.innerHTML = `
-      <p style="margin:0 0 14px; font-size:14.5px;">Sign in with your admin Google account (<strong>bajpaiprep@gmail.com</strong>) to approve orders.</p>
+      <p style="margin:0 0 14px; font-size:14.5px;">Sign in with your admin Google account (<strong>bajpaiprep@gmail.com</strong> or <strong>srijancurrentjob@gmail.com</strong>) to approve orders &amp; download everything free.</p>
       <button class="btn btn-accent" id="adminSignInBtn" type="button">Sign in with Google</button>
     `;
     $('#adminSignInBtn').addEventListener('click', signInSwitch);
@@ -172,7 +172,7 @@ async function handleUser(u) {
       authCard.innerHTML = `
         <div class="claim-result err" style="margin-top:0;">
           Signed in as <strong>${esc(me.email)}</strong>, which does not have Admin access.<br/>
-          Click <strong>Switch Account</strong> below and choose <strong>bajpaiprep@gmail.com</strong>.
+          Click <strong>Switch Account</strong> below and choose <strong>bajpaiprep@gmail.com</strong> or <strong>srijancurrentjob@gmail.com</strong>.
         </div>
         <button class="btn btn-outline btn-sm" id="switchNowBtn" type="button" style="margin-top:12px;">Switch Google Account</button>
       `;
@@ -185,6 +185,23 @@ async function handleUser(u) {
 
     authCard.style.display = 'none';
     dash.style.display = 'block';
+
+    const freeCard = $('#adminFreeVaultCard');
+    if (freeCard && me.adminDownloadAllUrl) {
+      freeCard.style.display = 'block';
+      freeCard.innerHTML = `
+        <h2>Free Admin Access Unlocked (${esc(me.email)})</h2>
+        <p style="margin:0; font-size:13.5px; color:var(--ink-soft);">
+          Everything is ₹0 for your admin account — download all 7 packs, all <strong>100 clean HD cards (50 English + 50 Hindi, Hindu deity religious backgrounds)</strong>, 12-month 2027 calendars, emojis, wallpapers, and transparent WhatsApp stickers. Links stay active for 3 days.
+        </p>
+        <div class="admin-free-actions">
+          <a class="btn btn-primary btn-sm" href="${esc(me.adminDownloadAllUrl)}">Download Complete Master Vault (.ZIP — Free)</a>
+          ${me.freeSticker?.downloadUrl ? `<a class="btn btn-outline btn-sm" href="${esc(me.freeSticker.downloadUrl)}">Free Firework Sticker PNG</a>` : ''}
+          ${me.referral?.bonusDownloadUrl ? `<a class="btn btn-outline btn-sm" href="${esc(me.referral.bonusDownloadUrl)}">Bonus Festive Auto Sticker PNG</a>` : ''}
+        </div>
+      `;
+    }
+
     await loadQueue();
   } catch (err) {
     dash.style.display = 'none';

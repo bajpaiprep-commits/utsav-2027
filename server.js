@@ -310,12 +310,19 @@ function escHtml(str) {
 }
 
 function buildWishesGalleryHTML(buyerEmail) {
-  const catMeta = {
+  const catMetaEn = {
     happy: 'Happy Wishes (10)',
     blessings: 'Heartfelt Blessings (10)',
     enjoyable: 'Enjoyable & Fun (10)',
-    religious: 'Spiritual & Religious (10)',
+    religious: 'Religious · Hindu Deities (10)',
     unique: 'Simple & Unique (10)'
+  };
+  const catMetaHi = {
+    happy: 'खुशियाँ (10)',
+    blessings: 'आशीर्वाद (10)',
+    enjoyable: 'मस्ती और आनंद (10)',
+    religious: 'धार्मिक · देवी-देवता (10)',
+    unique: 'सरल व अनोखे (10)'
   };
   const cardsJson = JSON.stringify(
     WISHES_50.map((w) => ({
@@ -324,7 +331,11 @@ function buildWishesGalleryHTML(buyerEmail) {
       title: w.title,
       eyebrow: w.eyebrow,
       wish: w.wish,
-      file: `./${w.category}/${w.id}.jpg`
+      file: `./${w.category}/${w.id}.jpg`,
+      titleHi: w.titleHi,
+      eyebrowHi: w.eyebrowHi,
+      wishHi: w.wishHi,
+      fileHi: `./hindi/${w.category}/${w.id}-hi.jpg`
     }))
   ).replace(/</g, '\\u003c');
 
@@ -333,21 +344,23 @@ function buildWishesGalleryHTML(buyerEmail) {
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Utsav ’27 — 50 New Year 2027 Wishes &amp; Blessing Cards</title>
+<title>Utsav ’27 — 100 New Year 2027 Wishes &amp; Blessing Cards (English + Hindi)</title>
 <style>
-  body{margin:0;background:#faf7f2;color:#191614;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:32px 20px}
+  body{margin:0;background:#faf7f2;color:#191614;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans Devanagari',sans-serif;padding:32px 20px}
   .wrap{max-width:1160px;margin:0 auto}
-  h1{font-family:Georgia,serif;font-weight:400;font-size:38px;margin:0 0 6px}
-  .sub{color:#6c645b;font-size:14px;margin:0 0 22px}
-  .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}
-  .tab{padding:8px 14px;border-radius:999px;border:1px solid rgba(25,22,20,.2);background:#fff;cursor:pointer;font-size:13px;font-weight:600}
+  h1{font-family:Georgia,'Noto Serif Devanagari',serif;font-weight:400;font-size:36px;margin:0 0 6px}
+  .sub{color:#6c645b;font-size:14px;margin:0 0 18px}
+  .bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px}
+  .tabs,.lang{display:flex;flex-wrap:wrap;gap:8px}
+  .tab,.lbtn{padding:8px 14px;border-radius:999px;border:1px solid rgba(25,22,20,.2);background:#fff;cursor:pointer;font-size:13px;font-weight:600}
   .tab.active{background:#191614;color:#faf7f2;border-color:#191614}
+  .lbtn.active{background:#c44527;color:#fff;border-color:#c44527}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px}
   .card{background:#fff;border:1px solid rgba(25,22,20,.1);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
   .card img{width:100%;aspect-ratio:1/1;object-fit:cover;display:block}
   .body{padding:14px;flex:1;display:flex;flex-direction:column}
   .cat{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#c44527;margin-bottom:4px}
-  .t{font-family:Georgia,serif;font-size:20px;margin:0 0 6px}
+  .t{font-family:Georgia,'Noto Serif Devanagari',serif;font-size:20px;margin:0 0 6px}
   .w{font-size:13px;line-height:1.45;color:#433e38;margin:0 0 12px;flex:1}
   .actions{display:flex;gap:8px}
   .btn{flex:1;text-align:center;padding:7px 10px;border-radius:6px;border:1px solid rgba(25,22,20,.2);background:#faf7f2;color:#191614;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer}
@@ -356,52 +369,71 @@ function buildWishesGalleryHTML(buyerEmail) {
 </head>
 <body>
 <div class="wrap">
-  <h1>50 New Year 2027 Wishes &amp; Blessing Cards</h1>
-  <p class="sub">Licensed clean HD edition for <strong>${escHtml(buyerEmail)}</strong> · All 1080×1080 unwatermarked JPEGs are stored locally inside this folder.</p>
-  <div class="tabs" id="tabs">
-    <button class="tab active" data-cat="all">All 50</button>
-    ${Object.entries(catMeta).map(([k, v]) => `<button class="tab" data-cat="${k}">${v}</button>`).join('')}
+  <h1>100 New Year 2027 Wishes &amp; Blessing Cards</h1>
+  <p class="sub">Clean HD bilingual edition (50 English + 50 Hindi, Hindu deity religious backgrounds) licensed to <strong>${escHtml(buyerEmail)}</strong>.</p>
+  <div class="bar">
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-cat="all">All 50</button>
+      ${Object.entries(catMetaEn).map(([k, v]) => `<button class="tab" data-cat="${k}">${v}</button>`).join('')}
+    </div>
+    <div class="lang">
+      <button class="lbtn active" data-lang="en">English</button>
+      <button class="lbtn" data-lang="hi">हिंदी (Hindi)</button>
+    </div>
   </div>
   <div class="grid" id="grid"></div>
 </div>
 <script>
   const CARDS = ${cardsJson};
-  const LABELS = ${JSON.stringify(catMeta)};
-  function render(cat){
-    const list = cat==='all' ? CARDS : CARDS.filter(c=>c.category===cat);
-    document.getElementById('grid').innerHTML = list.map(c =>
-      '<article class="card">' +
-      '<img src="'+c.file+'" alt="'+c.title.replace(/"/g,'&quot;')+'"/>' +
-      '<div class="body"><div class="cat">'+(LABELS[c.category]||c.category)+'</div>' +
-      '<h2 class="t">'+c.title+'</h2><p class="w">'+c.wish+'</p>' +
-      '<div class="actions"><button class="btn" data-copy="'+c.id+'">Copy Wish</button>' +
-      '<a class="btn" href="'+c.file+'" download="'+c.id+'.jpg">Save HD JPG</a></div></div></article>'
-    ).join('');
+  const LABELS_EN = ${JSON.stringify(catMetaEn)};
+  const LABELS_HI = ${JSON.stringify(catMetaHi)};
+  let curCat = 'all', curLang = 'en';
+  function render(){
+    const LABELS = curLang === 'hi' ? LABELS_HI : LABELS_EN;
+    const list = curCat==='all' ? CARDS : CARDS.filter(c=>c.category===curCat);
+    document.getElementById('grid').innerHTML = list.map(c => {
+      const t = curLang === 'hi' ? c.titleHi : c.title;
+      const w = curLang === 'hi' ? c.wishHi : c.wish;
+      const f = curLang === 'hi' ? c.fileHi : c.file;
+      return '<article class="card">' +
+        '<img src="'+f+'" alt="'+t.replace(/"/g,'&quot;')+'"/>' +
+        '<div class="body"><div class="cat">'+(LABELS[c.category]||c.category)+'</div>' +
+        '<h2 class="t">'+t+'</h2><p class="w">'+w+'</p>' +
+        '<div class="actions"><button class="btn" data-copy="'+c.id+'">'+(curLang==='hi'?'कॉपी करें':'Copy Wish')+'</button>' +
+        '<a class="btn" href="'+f+'" download="'+c.id+(curLang==='hi'?'-hi':'')+'.jpg">'+(curLang==='hi'?'HD सेव करें':'Save HD JPG')+'</a></div></div></article>';
+    }).join('');
     document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{
       const found=CARDS.find(x=>x.id===b.dataset.copy);
-      if(found && navigator.clipboard){ navigator.clipboard.writeText(found.wish); b.textContent='Copied!'; setTimeout(()=>b.textContent='Copy Wish',1200); }
+      const txt=found ? (curLang==='hi'?found.wishHi:found.wish) : '';
+      if(txt && navigator.clipboard){ navigator.clipboard.writeText(txt); b.textContent=curLang==='hi'?'कॉपी हो गया!':'Copied!'; setTimeout(()=>b.textContent=curLang==='hi'?'कॉपी करें':'Copy Wish',1200); }
     });
   }
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
     document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
-    t.classList.add('active'); render(t.dataset.cat);
+    t.classList.add('active'); curCat=t.dataset.cat; render();
   });
-  render('all');
+  document.querySelectorAll('.lbtn').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('.lbtn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active'); curLang=b.dataset.lang; render();
+  });
+  render();
 </script>
 </body>
 </html>`;
 }
 
-// Public watermarked 50 Wishes & Blessing Cards catalog (zero master paths exposed)
+// Public watermarked 50 English + 50 Hindi Wishes & Blessing Cards catalog (zero master paths exposed)
 app.get('/api/wishes-catalog', (_req, res) => {
   res.json({
     count: WISHES_50.length,
+    totalCards: WISHES_50.length * 2,
+    languages: ['en', 'hi'],
     categories: ['happy', 'blessings', 'enjoyable', 'religious', 'unique'],
     wishes: getPublicWishes()
   });
 });
 
-// Current authenticated user status (isAdmin + free sticker claim status)
+// Current authenticated user status (isAdmin + adminFreeAccess + free sticker claim status)
 app.get('/api/me', requireAuth, async (req, res) => {
   try {
     const uidLock = await db.collection('stickerLocks').doc(blindHash('uid', req.user.uid)).get();
@@ -420,6 +452,13 @@ app.get('/api/me', requireAuth, async (req, res) => {
         claimId: claimDoc.id,
         downloadUrl: `/api/free-sticker/download?token=${encodeURIComponent(token)}&claimId=${encodeURIComponent(claimDoc.id)}`
       };
+    } else if (req.user.isAdmin) {
+      const adminStkToken = signDownloadToken('sticker:ADMIN', req.user.uid, DOWNLOAD_TOKEN_TTL_SECONDS);
+      freeSticker = {
+        claimed: true,
+        claimId: 'ADMIN',
+        downloadUrl: `/api/free-sticker/download?token=${encodeURIComponent(adminStkToken)}&claimId=ADMIN&uid=${encodeURIComponent(req.user.uid)}`
+      };
     }
 
     // Per-user deterministic referral code (anti-abuse: only rewards when a distinct person claims/buys)
@@ -435,23 +474,36 @@ app.get('/api/me', requireAuth, async (req, res) => {
       });
     }
     const refData = refDoc.exists ? refDoc.data() : { count: 0 };
-    const refUnlocked = Number(refData.count || 0) >= 1;
-    const bonusToken = refUnlocked ? signDownloadToken(`ref:${refCode}`, req.user.uid, DOWNLOAD_TOKEN_TTL_SECONDS) : null;
+    const refUnlocked = req.user.isAdmin || Number(refData.count || 0) >= 1;
+    const bonusToken = refUnlocked
+      ? signDownloadToken(req.user.isAdmin && Number(refData.count || 0) < 1 ? 'ref:ADMIN' : `ref:${refCode}`, req.user.uid, DOWNLOAD_TOKEN_TTL_SECONDS)
+      : null;
+    const bonusDownloadUrl = refUnlocked
+      ? (req.user.isAdmin && Number(refData.count || 0) < 1
+          ? `/api/referral/download?token=${encodeURIComponent(bonusToken)}&code=ADMIN&uid=${encodeURIComponent(req.user.uid)}`
+          : `/api/referral/download?token=${encodeURIComponent(bonusToken)}&code=${encodeURIComponent(refCode)}`)
+      : null;
+
+    const adminAllToken = req.user.isAdmin
+      ? signDownloadToken('admin:all', req.user.uid, DOWNLOAD_TOKEN_TTL_SECONDS)
+      : null;
 
     res.json({
       uid: req.user.uid,
       email: req.user.email,
       name: req.user.name,
       isAdmin: req.user.isAdmin,
+      adminFreeAccess: req.user.isAdmin,
+      adminDownloadAllUrl: adminAllToken
+        ? `/api/admin/download-all?token=${encodeURIComponent(adminAllToken)}&uid=${encodeURIComponent(req.user.uid)}`
+        : null,
       freeSticker,
       referral: {
         code: refCode,
         shareUrl: `https://utsav27.cloud.run/?ref=${refCode}`,
         count: Number(refData.count || 0),
         bonusStickerUnlocked: refUnlocked,
-        bonusDownloadUrl: refUnlocked
-          ? `/api/referral/download?token=${encodeURIComponent(bonusToken)}&code=${encodeURIComponent(refCode)}`
-          : null
+        bonusDownloadUrl
       }
     });
   } catch (err) {
@@ -507,6 +559,65 @@ app.post('/api/orders', optionalAuth, orderLimiter, async (req, res) => {
     const amountPaise = Math.round(totalInr * 100);
     const orderId = 'U27-' + crypto.randomBytes(4).toString('hex').toUpperCase();
     const canonEmail = canonicalizeEmail(buyerEmail);
+
+    // Admins (bajpaiprep@gmail.com, srijancurrentjob@gmail.com) get instant FREE access to everything
+    if (req.user && req.user.isAdmin) {
+      const adminOrderDoc = {
+        orderId,
+        ownerId,
+        isGuest: false,
+        guestAccessHash: '',
+        buyerEmailMasked: maskEmail(buyerEmail),
+        buyerEmailHash: blindHash('email', canonEmail || buyerEmail),
+        buyerName,
+        packIds: resolvedPacks.map((p) => p.id),
+        packTitles: resolvedPacks.map((p) => p.title),
+        totalInr: 0,
+        currency: 'INR',
+        paymentMode: 'admin_free',
+        razorpayOrderId: '',
+        upiId: UPI_CONFIG.upiId,
+        giftFree: Boolean(giftFree),
+        giftRecipient: String(giftRecipient || '').trim().slice(0, 80),
+        status: 'paid',
+        verifiedBy: req.user.email,
+        verifiedAt: FieldValue.serverTimestamp(),
+        utrMasked: 'ADMIN-FREE',
+        utrHash: '',
+        phoneMasked: '',
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      };
+      const adminBatch = db.batch();
+      adminBatch.set(db.collection('orders').doc(orderId), adminOrderDoc);
+      adminBatch.set(db.collection('adminOrderMeta').doc(orderId), {
+        orderId,
+        ownerId,
+        buyerEmail,
+        totalInr: 0,
+        packTitles: adminOrderDoc.packTitles,
+        paymentMode: 'admin_free',
+        razorpayOrderId: '',
+        status: 'paid',
+        utr: 'ADMIN-FREE',
+        phone: '',
+        verifiedBy: req.user.email,
+        verifiedAt: FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      await adminBatch.commit();
+
+      const adminToken = signDownloadToken(orderId, ownerId, DOWNLOAD_TOKEN_TTL_SECONDS);
+      return res.status(201).json({
+        orderId,
+        mode: 'admin_free',
+        status: 'paid',
+        totalInr: 0,
+        packTitles: adminOrderDoc.packTitles,
+        downloadUrl: `/api/download/${encodeURIComponent(orderId)}?token=${encodeURIComponent(adminToken)}`
+      });
+    }
 
     let razorpayOrder = null;
     if (RAZORPAY_ENABLED) {
@@ -1032,6 +1143,20 @@ app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) 
 app.get('/api/referral/download', downloadLimiter, async (req, res) => {
   const code = String(req.query.code || '').trim().toUpperCase();
   const token = String(req.query.token || '');
+  const uidParam = String(req.query.uid || '');
+
+  // Verified Admin free shortcut (token signed exclusively in /api/me for ADMIN_EMAILS)
+  if (code === 'ADMIN' && uidParam && token) {
+    if (!verifyDownloadToken('ref:ADMIN', uidParam, token)) {
+      return res.status(403).json({ error: 'Admin sticker link expired. Refresh /admin.' });
+    }
+    const bonusPath = path.join(PRIVATE_ASSETS, 'referral-bonus-sticker.png');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', 'attachment; filename="utsav-2027-referral-auto-sticker.png"');
+    res.setHeader('Cache-Control', 'no-store');
+    return fs.createReadStream(bonusPath).pipe(res);
+  }
+
   if (!/^REF-[A-F0-9]{6}$/.test(code) || !token) {
     return res.status(403).json({ error: 'Invalid referral sticker link.' });
   }
@@ -1059,6 +1184,20 @@ app.get('/api/referral/download', downloadLimiter, async (req, res) => {
 app.get('/api/free-sticker/download', downloadLimiter, async (req, res) => {
   const claimId = String(req.query.claimId || '');
   const token = String(req.query.token || '');
+  const uidParam = String(req.query.uid || '');
+
+  // Verified Admin free shortcut (token signed exclusively in /api/me for ADMIN_EMAILS)
+  if (claimId === 'ADMIN' && uidParam && token) {
+    if (!verifyDownloadToken('sticker:ADMIN', uidParam, token)) {
+      return res.status(403).json({ error: 'Admin sticker link expired. Refresh /admin.' });
+    }
+    const stickerPath = path.join(PRIVATE_ASSETS, 'free-reward-sticker.png');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', 'attachment; filename="utsav-2027-free-sticker.png"');
+    res.setHeader('Cache-Control', 'no-store');
+    return fs.createReadStream(stickerPath).pipe(res);
+  }
+
   if (!/^STK-[A-F0-9]{10}$/.test(claimId) || !token) {
     return res.status(403).json({ error: 'Invalid sticker download link.' });
   }
@@ -1076,6 +1215,139 @@ app.get('/api/free-sticker/download', downloadLimiter, async (req, res) => {
     fs.createReadStream(stickerPath).pipe(res);
   } catch (err) {
     res.status(500).json({ error: 'Download failed.' });
+  }
+});
+
+async function streamVaultZip(res, opts) {
+  const { orderId, buyerEmail, totalInr, packTitles, expanded, giftFree, giftRecipient, isBulk, includeBonusAuto } = opts;
+  const archive = new ZipArchive({ zlib: { level: 6 } });
+  archive.on('error', (err) => {
+    console.error('Archive error:', err.message);
+    if (!res.headersSent) res.status(500).json({ error: 'Unable to stream download bundle.' });
+    else res.end();
+  });
+
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="utsav-2027-${orderId}.zip"`);
+  res.setHeader('Cache-Control', 'no-store');
+  archive.pipe(res);
+
+  // Master sticker sheets + all 8 standalone transparent 512x512 WhatsApp stickers
+  const stickerEntries = [
+    ['stickers.jpg', 'stickers/classic-sticker-sheet-hd.jpg'],
+    ['stickers-festive-hd.jpg', 'stickers/festive-indian-sticker-sheet-hd.jpg'],
+    ['stickers-hustle-hd.jpg', 'stickers/hustle-travel-sticker-sheet-hd.jpg'],
+    ['free-reward-sticker.png', 'stickers/00-firework-burst-512-transparent.png']
+  ];
+  if (includeBonusAuto) {
+    stickerEntries.push(['referral-bonus-sticker.png', 'stickers/00-bonus-festive-auto-512-transparent.png']);
+  }
+  for (const [srcName, zipName] of stickerEntries) {
+    const fp = path.join(PRIVATE_ASSETS, srcName);
+    if (fs.existsSync(fp)) archive.file(fp, { name: zipName });
+  }
+  const stickerDir = path.join(PRIVATE_ASSETS, 'stickers');
+  if (fs.existsSync(stickerDir)) {
+    for (const f of fs.readdirSync(stickerDir).sort()) {
+      if (f.endsWith('.png')) {
+        archive.file(path.join(stickerDir, f), { name: `stickers/whatsapp-512-transparent/${f}` });
+      }
+    }
+  }
+
+  // All 100 Clean Unwatermarked New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi, Hindu deity religious backgrounds)
+  for (const card of WISHES_50) {
+    const enPath = path.join(PRIVATE_ASSETS, card.masterFile);
+    if (fs.existsSync(enPath)) {
+      archive.file(enPath, { name: `50-wishes-cards/${card.category}/${card.id}.jpg` });
+    }
+    if (card.masterFileHi) {
+      const hiPath = path.join(PRIVATE_ASSETS, card.masterFileHi);
+      if (fs.existsSync(hiPath)) {
+        archive.file(hiPath, { name: `50-wishes-cards/hindi/${card.category}/${card.id}-hi.jpg` });
+      }
+    }
+  }
+  archive.append(buildWishesGalleryHTML(buyerEmail), {
+    name: '50-wishes-cards/INDEX-GALLERY.html'
+  });
+
+  // Per-pack HD master artwork + 2027 Printable Calendar + Resolution Sheet + Vouchers + Emojis + Wallpapers
+  for (const pack of expanded) {
+    const folder = pack.id;
+    const artPath = path.join(PRIVATE_ASSETS, pack.masterFile);
+    if (fs.existsSync(artPath)) {
+      archive.file(artPath, { name: `${folder}/${pack.id}-greeting-card-hd.jpg` });
+    }
+    archive.append(buildCalendar2027HTML(pack, buyerEmail), {
+      name: `${folder}/2027-printable-calendar.html`
+    });
+    archive.append(buildTrackerHTML(pack, buyerEmail), {
+      name: `${folder}/2027-resolution-tracker.html`
+    });
+    archive.append(buildGiftCouponsHTML(pack), {
+      name: `${folder}/2027-gift-coupons.html`
+    });
+    archive.append(buildEmojiSheetSVG(pack), {
+      name: `${folder}/2027-custom-emojis.svg`
+    });
+    archive.append(buildWallpaperSVG(pack, 'phone'), {
+      name: `${folder}/wallpaper-phone-1080x1920.svg`
+    });
+    archive.append(buildWallpaperSVG(pack, 'desktop'), {
+      name: `${folder}/wallpaper-desktop-1920x1080.svg`
+    });
+  }
+
+  const licenseText = [
+    "UTSAV '27 — VERIFIED LICENSE & RECEIPT",
+    `Order ID: ${orderId}`,
+    `Status: ${totalInr === 0 ? 'ADMIN FREE ACCESS' : 'PAID & VERIFIED'}`,
+    `Amount: INR ${totalInr}`,
+    `Packs: ${(packTitles || []).join(', ')}`,
+    `Licensed To: ${buyerEmail}`,
+    `Buy 1, Gift 1 Free: ${giftFree ? `Yes (${giftRecipient || '1 Bonus Personal Copy'})` : 'No'}`,
+    '',
+    'CONTENTS INCLUDED:',
+    '- Clean unwatermarked HD greeting card artwork',
+    '- 100 New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi, with Hindu God & Goddess backgrounds on religious cards) + bilingual INDEX-GALLERY.html',
+    '- Full 12-month Jan-Dec 2027 Printable A4 Landscape Calendar (for every pack!)',
+    '- 1-Page tailored 2027 resolution/wealth tracker',
+    '- 4 printable couple/bestie/team gift coupons',
+    '- Custom emoji suite SVG & WhatsApp/Telegram sticker sheets + transparent 512x512 PNG stickers',
+    '- HD Phone (1080x1920) & Desktop (1920x1080) 2027 wallpapers',
+    '',
+    isBulk
+      ? 'COMMERCIAL BULK LICENSE: Approved for 25-50 team, gym, college, or client greetings.'
+      : 'PERSONAL LICENSE: Share freely as personal greetings; redistribution or resale prohibited.'
+  ].join('\n');
+
+  archive.append(licenseText, { name: 'LICENSE_AND_RECEIPT.txt' });
+  await archive.finalize();
+}
+
+// Verified Admin Free Master Vault Download (all 7 packs, 100 EN+HI cards, deity backgrounds, calendars, all stickers)
+app.get('/api/admin/download-all', downloadLimiter, async (req, res) => {
+  const token = String(req.query.token || '');
+  const uidParam = String(req.query.uid || '');
+  if (!token || !uidParam || !verifyDownloadToken('admin:all', uidParam, token)) {
+    return res.status(403).json({ error: 'Admin download link expired or invalid. Refresh /admin.' });
+  }
+  try {
+    await streamVaultZip(res, {
+      orderId: 'ADMIN-ALL-MASTER',
+      buyerEmail: 'Admin Free Access',
+      totalInr: 0,
+      packTitles: PACKS.map((p) => p.title),
+      expanded: PACKS,
+      giftFree: true,
+      giftRecipient: 'Admin Team',
+      isBulk: true,
+      includeBonusAuto: true
+    });
+  } catch (err) {
+    console.error('GET /api/admin/download-all error:', err.message);
+    if (!res.headersSent) res.status(500).json({ error: 'Unable to build admin download bundle.' });
   }
 });
 
@@ -1117,100 +1389,17 @@ app.get('/api/download/:orderId', downloadLimiter, async (req, res) => {
       }
     }
 
-    const archive = new ZipArchive({ zlib: { level: 6 } });
-    archive.on('error', (err) => {
-      console.error('Archive error:', err.message);
-      if (!res.headersSent) res.status(500).json({ error: 'Unable to stream download bundle.' });
-      else res.end();
+    await streamVaultZip(res, {
+      orderId,
+      buyerEmail,
+      totalInr: order.totalInr,
+      packTitles: order.packTitles || [],
+      expanded,
+      giftFree: Boolean(order.giftFree),
+      giftRecipient: order.giftRecipient || '',
+      isBulk: baseIds.has('pack-bulk'),
+      includeBonusAuto: order.paymentMode === 'admin_free'
     });
-
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="utsav-2027-${orderId}.zip"`);
-    res.setHeader('Cache-Control', 'no-store');
-    archive.pipe(res);
-
-    // Master sticker sheets + all 8 standalone transparent 512x512 WhatsApp stickers
-    for (const [srcName, zipName] of [
-      ['stickers.jpg', 'stickers/classic-sticker-sheet-hd.jpg'],
-      ['stickers-festive-hd.jpg', 'stickers/festive-indian-sticker-sheet-hd.jpg'],
-      ['stickers-hustle-hd.jpg', 'stickers/hustle-travel-sticker-sheet-hd.jpg'],
-      ['free-reward-sticker.png', 'stickers/00-firework-burst-512-transparent.png']
-    ]) {
-      const fp = path.join(PRIVATE_ASSETS, srcName);
-      if (fs.existsSync(fp)) archive.file(fp, { name: zipName });
-    }
-    const stickerDir = path.join(PRIVATE_ASSETS, 'stickers');
-    if (fs.existsSync(stickerDir)) {
-      for (const f of fs.readdirSync(stickerDir).sort()) {
-        if (f.endsWith('.png')) {
-          archive.file(path.join(stickerDir, f), { name: `stickers/whatsapp-512-transparent/${f}` });
-        }
-      }
-    }
-
-    // All 50 Clean Unwatermarked New Year 2027 Wishes & Blessing Cards + Filterable Offline Gallery
-    for (const card of WISHES_50) {
-      const cardPath = path.join(PRIVATE_ASSETS, card.masterFile);
-      if (fs.existsSync(cardPath)) {
-        archive.file(cardPath, { name: `50-wishes-cards/${card.category}/${card.id}.jpg` });
-      }
-    }
-    archive.append(buildWishesGalleryHTML(buyerEmail), {
-      name: '50-wishes-cards/INDEX-GALLERY.html'
-    });
-
-    // Per-pack HD master artwork + 2027 Printable Calendar + Resolution Sheet + Vouchers + Emojis + Wallpapers
-    for (const pack of expanded) {
-      const folder = pack.id;
-      const artPath = path.join(PRIVATE_ASSETS, pack.masterFile);
-      if (fs.existsSync(artPath)) {
-        archive.file(artPath, { name: `${folder}/${pack.id}-greeting-card-hd.jpg` });
-      }
-      archive.append(buildCalendar2027HTML(pack, buyerEmail), {
-        name: `${folder}/2027-printable-calendar.html`
-      });
-      archive.append(buildTrackerHTML(pack, buyerEmail), {
-        name: `${folder}/2027-resolution-tracker.html`
-      });
-      archive.append(buildGiftCouponsHTML(pack), {
-        name: `${folder}/2027-gift-coupons.html`
-      });
-      archive.append(buildEmojiSheetSVG(pack), {
-        name: `${folder}/2027-custom-emojis.svg`
-      });
-      archive.append(buildWallpaperSVG(pack, 'phone'), {
-        name: `${folder}/wallpaper-phone-1080x1920.svg`
-      });
-      archive.append(buildWallpaperSVG(pack, 'desktop'), {
-        name: `${folder}/wallpaper-desktop-1920x1080.svg`
-      });
-    }
-
-    const licenseText = [
-      "UTSAV '27 — VERIFIED LICENSE & RECEIPT",
-      `Order ID: ${orderId}`,
-      `Status: PAID & VERIFIED`,
-      `Amount: INR ${order.totalInr}`,
-      `Packs: ${(order.packTitles || []).join(', ')}`,
-      `Licensed To: ${buyerEmail}`,
-      `Buy 1, Gift 1 Free: ${order.giftFree ? `Yes (${order.giftRecipient || '1 Bonus Personal Copy'})` : 'No'}`,
-      '',
-      'CONTENTS INCLUDED:',
-      '- Clean unwatermarked HD greeting card artwork',
-      '- All 50 New Year 2027 Wishes & Blessing Cards (10 Happy, 10 Blessings, 10 Enjoyable, 10 Religious, 10 Unique & Simple) + offline filterable INDEX-GALLERY.html',
-      '- Full 12-month Jan-Dec 2027 Printable A4 Landscape Calendar (for every pack!)',
-      '- 1-Page tailored 2027 resolution/wealth tracker',
-      '- 4 printable couple/bestie/team gift coupons',
-      '- Custom emoji suite SVG & WhatsApp/Telegram sticker sheets + 8 transparent 512x512 PNG stickers',
-      '- HD Phone (1080x1920) & Desktop (1920x1080) 2027 wallpapers',
-      '',
-      baseIds.has('pack-bulk')
-        ? 'COMMERCIAL BULK LICENSE: Approved for 25-50 team, gym, college, or client greetings.'
-        : 'PERSONAL LICENSE: Share freely as personal greetings; redistribution or resale prohibited.'
-    ].join('\n');
-
-    archive.append(licenseText, { name: 'LICENSE_AND_RECEIPT.txt' });
-    await archive.finalize();
   } catch (err) {
     console.error('GET /api/download error:', err.message);
     if (!res.headersSent) res.status(500).json({ error: 'Unable to build download bundle.' });

@@ -45,6 +45,7 @@ const state = {
   packs: [],
   wishes: [],
   wishFilter: 'all',
+  wishLang: 'en',
   showAllWishes: false,
   upi: { upiId: 'srijanbajpai24@ybl', merchantName: 'Utsav 27 Studio' },
   filter: 'all',
@@ -156,6 +157,7 @@ async function refreshAccountStatus() {
     state.isAdmin = Boolean(me.isAdmin);
     state.referral = me.referral || null;
     $('#adminBtn').style.display = state.isAdmin ? 'inline-flex' : 'none';
+    updateCartUI();
     if (me.freeSticker?.claimed && me.freeSticker.downloadUrl) {
       const box = $('#claimResult');
       box.style.display = 'block';
@@ -242,7 +244,7 @@ function initFilters() {
   });
 }
 
-/* ── 50 New Year 2027 Wishes & Blessing Cards Gallery ── */
+/* ── 100 New Year 2027 Wishes & Blessing Cards Gallery (50 English + 50 Hindi) ── */
 const WISH_CAT_LABELS = {
   happy: 'Happy',
   blessings: 'Blessings',
@@ -250,12 +252,22 @@ const WISH_CAT_LABELS = {
   religious: 'Religious',
   unique: 'Simple & Unique'
 };
+const WISH_CAT_LABELS_HI = {
+  happy: 'खुशियाँ',
+  blessings: 'आशीर्वाद',
+  enjoyable: 'मस्ती',
+  religious: 'धार्मिक',
+  unique: 'सरल व अनोखे'
+};
 
 function renderWishesGallery() {
   const grid = $('#wishesGrid');
   const moreRow = $('#wishesMoreRow');
   const toggleBtn = $('#toggleAllWishesBtn');
   if (!grid) return;
+
+  const isHi = state.wishLang === 'hi';
+  const labels = isHi ? WISH_CAT_LABELS_HI : WISH_CAT_LABELS;
 
   const filtered = state.wishFilter === 'all'
     ? state.wishes
@@ -266,23 +278,28 @@ function renderWishesGallery() {
     : filtered;
 
   if (!visible.length) {
-    grid.innerHTML = `<p style="grid-column:1/-1; color:var(--ink-muted);">Loading 50 New Year 2027 wishes &amp; blessing cards…</p>`;
+    grid.innerHTML = `<p style="grid-column:1/-1; color:var(--ink-muted);">Loading 100 New Year 2027 wishes &amp; blessing cards (English + Hindi)…</p>`;
     if (moreRow) moreRow.style.display = 'none';
     return;
   }
 
-  grid.innerHTML = visible.map((w) => `
-    <button class="wish-card" type="button" data-wish-id="${escapeHtml(w.id)}">
-      <div class="wish-media protected-wrap">
-        <img class="protected-img" src="${escapeHtml(w.previewImage)}" alt="${escapeHtml(w.title)} watermarked card preview" draggable="false" />
-        <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(WISH_CAT_LABELS[w.category] || w.category)}</span>
-      </div>
-      <div class="wish-body">
-        <h3 class="wish-title">${escapeHtml(w.title)}</h3>
-        <p class="wish-snippet">${escapeHtml(w.wish)}</p>
-      </div>
-    </button>
-  `).join('');
+  grid.innerHTML = visible.map((w) => {
+    const title = isHi && w.titleHi ? w.titleHi : w.title;
+    const wish = isHi && w.wishHi ? w.wishHi : w.wish;
+    const img = isHi && w.previewImageHi ? w.previewImageHi : w.previewImage;
+    return `
+      <button class="wish-card" type="button" data-wish-id="${escapeHtml(w.id)}">
+        <div class="wish-media protected-wrap">
+          <img class="protected-img" src="${escapeHtml(img)}" alt="${escapeHtml(title)} watermarked card preview" draggable="false" />
+          <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(labels[w.category] || w.category)}</span>
+        </div>
+        <div class="wish-body">
+          <h3 class="wish-title ${isHi ? 'hi' : ''}">${escapeHtml(title)}</h3>
+          <p class="wish-snippet ${isHi ? 'hi' : ''}">${escapeHtml(wish)}</p>
+        </div>
+      </button>
+    `;
+  }).join('');
 
   grid.querySelectorAll('[data-wish-id]').forEach((card) => {
     card.addEventListener('click', () => openWishModal(card.dataset.wishId));
@@ -291,48 +308,67 @@ function renderWishesGallery() {
   if (moreRow && toggleBtn) {
     if (state.wishFilter === 'all' && filtered.length > 12) {
       moreRow.style.display = 'flex';
-      toggleBtn.textContent = state.showAllWishes ? 'Show Fewer Cards' : `Show All ${filtered.length} Cards`;
+      toggleBtn.textContent = state.showAllWishes
+        ? (isHi ? 'कम कार्ड दिखाएँ' : 'Show Fewer Cards')
+        : (isHi ? `सभी ${filtered.length} हिंदी कार्ड देखें` : `Show All ${filtered.length} Cards`);
     } else {
       moreRow.style.display = 'none';
     }
   }
 }
 
-function openWishModal(wishId) {
+function openWishModal(wishId, langOverride = null) {
   const wish = state.wishes.find((w) => w.id === wishId);
   if (!wish) return;
-  const catLabel = WISH_CAT_LABELS[wish.category] || wish.category;
-  $('#previewTitle').textContent = `${wish.title} · ${catLabel}`;
+  const lang = langOverride || state.wishLang;
+  const isHi = lang === 'hi';
+  const catLabel = (isHi ? WISH_CAT_LABELS_HI : WISH_CAT_LABELS)[wish.category] || wish.category;
+  const title = isHi && wish.titleHi ? wish.titleHi : wish.title;
+  const eyebrow = isHi && wish.eyebrowHi ? wish.eyebrowHi : wish.eyebrow;
+  const body = isHi && wish.wishHi ? wish.wishHi : wish.wish;
+  const img = isHi && wish.previewImageHi ? wish.previewImageHi : wish.previewImage;
+
+  $('#previewTitle').textContent = `${title} · ${catLabel}`;
   $('#previewBody').innerHTML = `
     <div class="preview-layout">
       <div>
-        <img class="protected-img" src="${escapeHtml(wish.previewImage)}" alt="${escapeHtml(wish.title)} preview" draggable="false" />
+        <img class="protected-img" src="${escapeHtml(img)}" alt="${escapeHtml(title)} preview" draggable="false" />
         <p style="font-size:12px; color:var(--accent); font-weight:600; margin:10px 0 0;">
-          Watermarked preview. All 50 clean 1080×1080 HD cards unlock inside any paid pack ZIP.
+          Watermarked preview. All 50 English + 50 Hindi clean 1080×1080 HD cards unlock inside any paid pack ZIP.
         </p>
       </div>
       <div>
-        <p style="margin:0 0 6px; font-size:12px; color:var(--accent); font-weight:700; text-transform:uppercase; letter-spacing:0.08em;">
-          ${escapeHtml(catLabel)} · ${escapeHtml(wish.eyebrow)}
-        </p>
-        <blockquote class="wish-modal-quote">“${escapeHtml(wish.wish)}”</blockquote>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <p style="margin:0; font-size:12px; color:var(--accent); font-weight:700; text-transform:uppercase; letter-spacing:0.08em;">
+            ${escapeHtml(catLabel)} · ${escapeHtml(eyebrow)}
+          </p>
+          <div class="wish-lang-toggle" role="group" aria-label="Switch card language">
+            <button class="wish-lang-btn ${!isHi ? 'active' : ''}" type="button" data-modal-lang="en">English</button>
+            <button class="wish-lang-btn ${isHi ? 'active' : ''}" type="button" data-modal-lang="hi">हिंदी</button>
+          </div>
+        </div>
+        <blockquote class="wish-modal-quote ${isHi ? 'hi' : ''}">“${escapeHtml(body)}”</blockquote>
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
-          <button class="btn btn-outline" type="button" id="copyWishTextBtn">Copy Wish Text</button>
-          <button class="btn btn-accent" type="button" id="unlockAll50Btn">Buy Pack to Unlock All 50 HD</button>
+          <button class="btn btn-outline" type="button" id="copyWishTextBtn">${isHi ? 'शुभकामना कॉपी करें' : 'Copy Wish Text'}</button>
+          <button class="btn btn-accent" type="button" id="unlockAll50Btn">${state.isAdmin ? 'Free Admin Unlock' : 'Unlock All 100 HD'}</button>
         </div>
         <p style="font-size:12.5px; color:var(--ink-muted); margin:12px 0 0;">
-          Tip: Even the ₹49 Plot Twist Pack includes all 50 clean HD cards, the 12-month 2027 calendar, and 8 transparent WhatsApp stickers!
+          Tip: Every pack (from ₹49) includes all 50 English + 50 Hindi clean HD cards, Hindu deity religious backgrounds, the 12-month 2027 calendar, and 8 transparent WhatsApp stickers!
         </p>
       </div>
     </div>
   `;
+  $('#previewBody').querySelectorAll('[data-modal-lang]').forEach((btn) => {
+    btn.addEventListener('click', () => openWishModal(wishId, btn.dataset.modalLang));
+  });
   $('#copyWishTextBtn').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(wish.wish); } catch { /* ignore */ }
-    showToast('Wish text copied!');
+    try { await navigator.clipboard.writeText(body); } catch { /* ignore */ }
+    showToast(isHi ? 'शुभकामना कॉपी हो गई!' : 'Wish text copied!');
   });
   $('#unlockAll50Btn').addEventListener('click', () => {
     closeAllOverlays();
-    location.hash = '#catalog';
+    if (state.isAdmin) window.location.href = '/admin';
+    else location.hash = '#catalog';
   });
   openModal('previewModal');
 }
@@ -351,6 +387,16 @@ function initWishesGallery() {
       renderWishesGallery();
     });
   });
+  const langToggle = $('#wishLangToggle');
+  if (langToggle) {
+    langToggle.querySelectorAll('.wish-lang-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.wishLang = btn.dataset.wishLang;
+        langToggle.querySelectorAll('.wish-lang-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderWishesGallery();
+      });
+    });
+  }
   $('#toggleAllWishesBtn')?.addEventListener('click', () => {
     state.showAllWishes = !state.showAllWishes;
     renderWishesGallery();
@@ -440,13 +486,15 @@ function updateCartUI() {
   }
 
   $('#cartSubtotal').textContent = formatINR(subtotal);
-  $('#cartTotal').textContent = formatINR(subtotal);
+  $('#cartTotal').textContent = state.isAdmin && state.cart.length > 0 ? '₹0 (Admin Free)' : formatINR(subtotal);
   $('#giftDiscountRow').style.display = state.cart.length > 0 && state.giftFree ? 'flex' : 'none';
   $('#checkoutBtn').disabled = state.cart.length === 0;
   $('#checkoutBtn').textContent = state.cart.length > 0
-    ? (state.paymentMode === 'razorpay'
-        ? `Pay ${formatINR(subtotal)} Instantly (UPI / Cards)`
-        : `Pay ${formatINR(subtotal)} via ${state.upi.upiId}`)
+    ? (state.isAdmin
+        ? 'Unlock All Packs Free (Admin)'
+        : state.paymentMode === 'razorpay'
+          ? `Pay ${formatINR(subtotal)} Instantly (UPI / Cards)`
+          : `Pay ${formatINR(subtotal)} via ${state.upi.upiId}`)
     : 'Select a Pack First';
 }
 
@@ -735,6 +783,26 @@ async function startCheckout(guestDetails = null) {
       saveGuestOrder(order.orderId, order.guestOrderToken);
     }
     const orderHeaders = order.guestOrderToken ? { 'X-Order-Token': order.guestOrderToken } : {};
+
+    // Admin Free Access shortcut (bajpaiprep@gmail.com, srijancurrentjob@gmail.com)
+    if (order.mode === 'admin_free' && order.downloadUrl) {
+      state.cart = [];
+      updateCartUI();
+      $('#checkoutTitle').textContent = 'Admin Free Access — Unlocked!';
+      $('#checkoutBody').innerHTML = `
+        <div class="success-banner">
+          <strong>Order ${escapeHtml(order.orderId)} · ₹0 (Admin Free)</strong>
+          <span>All packs, all 100 clean HD cards (50 English + 50 Hindi, Hindu deity religious backgrounds), 12-month 2027 calendars, emojis &amp; stickers are ready immediately. Link valid 3 days!</span>
+        </div>
+        <a class="btn btn-primary btn-full btn-lg" href="${escapeHtml(order.downloadUrl)}">
+          Download Clean HD .ZIP Vault
+        </a>
+        <a class="btn btn-outline btn-full" href="/admin" style="margin-top:10px;">
+          Open Admin Console
+        </a>
+      `;
+      return;
+    }
 
     // Primary path: Razorpay Instant UPI (Zero UTR, ~2 sec cryptographic auto-unlock!)
     if (order.mode === 'razorpay' && order.razorpay) {
