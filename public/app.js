@@ -630,7 +630,7 @@ function updateCartUI() {
             <img class="protected-img" src="${p.previewImage}" alt="${escapeHtml(p.title)}" draggable="false" />
             <div>
               <strong>${escapeHtml(p.title)}</strong>
-              <small>${escapeHtml(p.age)} · + 2027 Calendar</small>
+              <small>${p.cardsOnly ? '150 Cards + 3D Flip + 10 Booklets' : `${escapeHtml(p.age)} · + 2027 Calendar`}</small>
               <div><button class="cart-remove" type="button" data-remove="${p.id}">Remove</button></div>
             </div>
             <strong class="tabular">${formatINR(p.price)}</strong>
