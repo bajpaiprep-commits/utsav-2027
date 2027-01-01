@@ -923,9 +923,9 @@ async function openMyOrdersModal() {
           </div>
           ${o.status === 'paid' && o.downloadUrl
             ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(o.downloadUrl)}">Download Clean HD .ZIP Vault</a>
-               <span style="font-size:11.5px; color:var(--ink-muted); margin-left:8px;">Link valid 15 min</span>`
+               <span style="font-size:11.5px; color:var(--ink-muted); margin-left:8px;">Link valid 3 days · All packs &amp; 50 cards kept 3+ days</span>`
             : o.status === 'pending_verification'
-              ? `<span style="font-size:12.5px; color:#7a5815;">Pending verification (UTR ${escapeHtml(o.utrMasked)}). Refresh after approval.</span>`
+              ? `<span style="font-size:12.5px; color:#7a5815;">Pending admin approval (up to 3 days · UTR ${escapeHtml(o.utrMasked)}). Refresh after approval.</span>`
               : o.status === 'rejected'
                 ? `<span style="font-size:12.5px; color:#9e3118;">Rejected: ${escapeHtml(o.rejectionNote || 'Payment not found.')}</span>`
                 : `<span style="font-size:12.5px; color:var(--ink-muted);">Awaiting payment completion.</span>`

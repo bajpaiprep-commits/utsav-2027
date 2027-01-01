@@ -20,6 +20,7 @@ const {
   buildWallpaperSVG
 } = require('./lib/generators');
 const {
+  DOWNLOAD_TOKEN_TTL_SECONDS,
   canonicalizeEmail,
   normalizePhone,
   validateUtr,
@@ -413,7 +414,7 @@ app.get('/api/me', requireAuth, async (req, res) => {
     let freeSticker = { claimed: uidLock.exists };
     if (!claimSnap.empty) {
       const claimDoc = claimSnap.docs[0];
-      const token = signDownloadToken(`sticker:${claimDoc.id}`, req.user.uid, 900);
+      const token = signDownloadToken(`sticker:${claimDoc.id}`, req.user.uid, DOWNLOAD_TOKEN_TTL_SECONDS);
       freeSticker = {
         claimed: true,
         claimId: claimDoc.id,
@@ -435,7 +436,7 @@ app.get('/api/me', requireAuth, async (req, res) => {
     }
     const refData = refDoc.exists ? refDoc.data() : { count: 0 };
     const refUnlocked = Number(refData.count || 0) >= 1;
-    const bonusToken = refUnlocked ? signDownloadToken(`ref:${refCode}`, req.user.uid, 900) : null;
+    const bonusToken = refUnlocked ? signDownloadToken(`ref:${refCode}`, req.user.uid, DOWNLOAD_TOKEN_TTL_SECONDS) : null;
 
     res.json({
       uid: req.user.uid,
@@ -631,7 +632,7 @@ app.get('/api/orders/:orderId/guest-status', optionalAuth, async (req, res) => {
     return res.status(403).json({ error: 'Unauthorized order access.' });
   }
   const canDownload = order.status === 'paid';
-  const token = canDownload ? signDownloadToken(order.orderId, order.ownerId, 900) : null;
+  const token = canDownload ? signDownloadToken(order.orderId, order.ownerId, DOWNLOAD_TOKEN_TTL_SECONDS) : null;
   return res.json({
     orderId: order.orderId,
     status: order.status,
@@ -712,7 +713,7 @@ app.post('/api/orders/:orderId/verify-razorpay', optionalAuth, utrLimiter, async
       }
     });
 
-    const token = signDownloadToken(orderId, order.ownerId, 900);
+    const token = signDownloadToken(orderId, order.ownerId, DOWNLOAD_TOKEN_TTL_SECONDS);
     return res.json({
       orderId,
       status: 'paid',
@@ -799,7 +800,7 @@ app.post('/api/orders/:orderId/utr', optionalAuth, utrLimiter, async (req, res) 
     res.json({
       orderId,
       status: 'pending_verification',
-      message: 'UTR received! Your downloads will unlock as soon as payment receipt is verified in our bank statement.'
+      message: 'UTR received! Admin approval can take up to 3 days. Once approved, all your packs, 50 wish cards, 2027 calendars, and stickers remain downloadable for at least 3 days.'
     });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message || 'Could not submit UTR.' });
@@ -818,7 +819,7 @@ app.get('/api/orders/mine', requireAuth, async (req, res) => {
     const orders = snap.docs.map((doc) => {
       const d = doc.data();
       const canDownload = d.status === 'paid';
-      const token = canDownload ? signDownloadToken(d.orderId, req.user.uid, 900) : null;
+      const token = canDownload ? signDownloadToken(d.orderId, req.user.uid, DOWNLOAD_TOKEN_TTL_SECONDS) : null;
       return {
         orderId: d.orderId,
         packIds: d.packIds,
@@ -846,7 +847,7 @@ app.get('/api/orders/mine', requireAuth, async (req, res) => {
 // Admin: list pending/verified orders (STRICTLY restricted to verified ADMIN_EMAILS)
 app.get('/api/admin/orders', requireAuth, requireAdmin, async (_req, res) => {
   try {
-    const snap = await db.collection('adminOrderMeta').limit(100).get();
+    const snap = await db.collection('adminOrderMeta').limit(500).get();
     const orders = snap.docs.map((doc) => {
       const d = doc.data();
       return {
@@ -1016,7 +1017,7 @@ app.post('/api/free-sticker/claim', requireAuth, claimLimiter, async (req, res) 
       }
     });
 
-    const token = signDownloadToken(`sticker:${claimId}`, req.user.uid, 900);
+    const token = signDownloadToken(`sticker:${claimId}`, req.user.uid, DOWNLOAD_TOKEN_TTL_SECONDS);
     res.status(201).json({
       claimId,
       message: 'Verified! Your 1 free 2027 WhatsApp sticker (512×512 transparent PNG) is unlocked.',

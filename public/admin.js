@@ -61,6 +61,14 @@ function renderOrders() {
     return;
   }
 
+  const fmtDeadline = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const due = new Date(d.getTime() + 3 * 24 * 60 * 60 * 1000);
+    return `Due ${due.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
+  };
+
   $('#adminQueueWrap').innerHTML = `
     <table class="admin-table">
       <thead>
@@ -73,7 +81,12 @@ function renderOrders() {
             <td>${esc(o.buyerEmail)}</td>
             <td class="tabular"><strong>${formatINR(o.totalInr)}</strong></td>
             <td><code>${esc(o.utr || '—')}</code><br/><small>${esc(o.phone || '')}</small></td>
-            <td><span class="status-pill status-${esc(o.status)}">${esc(o.status.replace('_', ' '))}</span></td>
+            <td>
+              <span class="status-pill status-${esc(o.status)}">${esc(o.status.replace('_', ' '))}</span>
+              ${o.status === 'pending_verification' && o.createdAt
+                ? `<br/><small style="color:var(--ink-muted);">${esc(fmtDeadline(o.createdAt))} (3d window)</small>`
+                : ''}
+            </td>
             <td style="white-space:nowrap;">
               ${o.status !== 'paid'
                 ? `<button class="btn btn-primary btn-sm" type="button" data-approve="${esc(o.orderId)}">Approve &amp; Unlock</button> `
@@ -97,7 +110,7 @@ function renderOrders() {
           method: 'POST',
           body: JSON.stringify({ decision: 'approve' })
         });
-        toast(`Approved ${btn.dataset.approve} — download unlocked!`);
+        toast(`Approved ${btn.dataset.approve} — unlocked for 3+ days!`);
         await loadQueue();
       } catch (err) {
         toast(err.message);
