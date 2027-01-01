@@ -45,6 +45,7 @@ const state = {
   packs: [],
   wishes: [],
   foldedCards: [],
+  reels: [],
   wishFilter: 'all',
   wishLang: 'both',
   showAllWishes: false,
@@ -459,6 +460,61 @@ function renderFoldedSpreads() {
   `).join('');
   grid.querySelectorAll('[data-folded-id]').forEach((btn) => {
     btn.addEventListener('click', () => openFoldedModal(btn.dataset.foldedId));
+  });
+}
+
+function renderReelsSection() {
+  const grid = $('#reelsGrid');
+  if (!grid) return;
+  if (!state.reels.length) {
+    grid.innerHTML = `<p style="grid-column:1/-1; color:var(--ink-muted);">Loading 4 vertical New Year 2027 Reels…</p>`;
+    return;
+  }
+  grid.innerHTML = state.reels.map((reel) => `
+    <article class="reel-card">
+      <div class="reel-media">
+        <video
+          controls
+          playsinline
+          preload="metadata"
+          poster="${escapeHtml(reel.poster)}"
+          controlsList="nodownload"
+          aria-label="${escapeHtml(reel.title)} preview video"
+        >
+          <source src="${escapeHtml(reel.previewVideo)}" type="video/mp4" />
+        </video>
+        <span class="reel-badge">${escapeHtml(reel.vibe)}</span>
+      </div>
+      <div class="reel-body">
+        <span class="reel-dur tabular">${escapeHtml(reel.duration)}</span>
+        <h3 class="reel-title">${escapeHtml(reel.title)}</h3>
+        <p class="reel-caption">${escapeHtml(reel.caption)}</p>
+        <div class="reel-actions">
+          <button class="btn btn-outline btn-sm" type="button" data-copy-reel="${escapeHtml(reel.id)}">Copy Caption &amp; Tags</button>
+        </div>
+      </div>
+    </article>
+  `).join('');
+
+  grid.querySelectorAll('[data-copy-reel]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const reel = state.reels.find((r) => r.id === btn.dataset.copyReel);
+      if (!reel) return;
+      try {
+        await navigator.clipboard.writeText(reel.caption);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = reel.caption;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      const prev = btn.textContent;
+      btn.textContent = 'Copied Caption!';
+      showToast('Reel caption & hashtags copied!');
+      setTimeout(() => { btn.textContent = prev; }, 1600);
+    });
   });
 }
 
@@ -1323,14 +1379,16 @@ async function init() {
     }
   });
 
-  const [cfg, wishesResp, foldedResp] = await Promise.all([
+  const [cfg, wishesResp, foldedResp, reelsResp] = await Promise.all([
     fetch('/api/public-config').then((r) => r.json()),
     fetch('/api/wishes-catalog').then((r) => r.ok ? r.json() : { wishes: [] }).catch(() => ({ wishes: [] })),
-    fetch('/api/folded-cards').then((r) => r.ok ? r.json() : { cards: [] }).catch(() => ({ cards: [] }))
+    fetch('/api/folded-cards').then((r) => r.ok ? r.json() : { cards: [] }).catch(() => ({ cards: [] })),
+    fetch('/api/reels').then((r) => r.ok ? r.json() : { reels: [] }).catch(() => ({ reels: [] }))
   ]);
   state.packs = cfg.catalog;
   state.wishes = Array.isArray(wishesResp.wishes) ? wishesResp.wishes : [];
   state.foldedCards = Array.isArray(foldedResp.cards) ? foldedResp.cards : [];
+  state.reels = Array.isArray(reelsResp.reels) ? reelsResp.reels : [];
   state.upi = cfg.upi;
   state.paymentMode = cfg.paymentMode || 'upi_fallback';
 
@@ -1348,6 +1406,7 @@ async function init() {
   renderFlipShowcase();
   renderWishesGallery();
   renderFoldedSpreads();
+  renderReelsSection();
   renderCalendarPeek();
   updateCartUI();
   syncStudioPackButton();
@@ -1372,6 +1431,9 @@ async function init() {
   $('#addMegaFromCalBtn').addEventListener('click', () => addToCart('pack-mega', true));
   $('#buyCardsMegaBtn')?.addEventListener('click', () => addToCart('pack-cards-mega', true));
   $('#buyCardsMegaTopBtn')?.addEventListener('click', () => addToCart('pack-cards-mega', true));
+  $('#unlockReelsBtn')?.addEventListener('click', () => {
+    document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' });
+  });
 
   // Nav & Overlay events
   $('#authBtn').addEventListener('click', async () => {

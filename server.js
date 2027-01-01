@@ -13,6 +13,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { UPI_CONFIG, ADMIN_EMAILS, PACKS, getPackById, getPublicCatalog } = require('./lib/catalog');
 const { WISHES_50, getPublicWishes } = require('./lib/wishes50');
 const { FOLDED_CARDS } = require('./lib/foldedCards');
+const { REELS_2027 } = require('./lib/reels');
 const {
   buildCalendar2027HTML,
   buildTrackerHTML,
@@ -81,6 +82,7 @@ app.use(
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https://*.googleusercontent.com', 'https://cdn.razorpay.com'],
+        mediaSrc: ["'self'", 'blob:'],
         connectSrc: [
           "'self'",
           'https://identitytoolkit.googleapis.com',
@@ -456,6 +458,14 @@ app.get('/api/folded-cards', (_req, res) => {
   res.json({
     count: FOLDED_CARDS.length,
     cards: FOLDED_CARDS
+  });
+});
+
+// Public watermarked 4 Vertical 9:16 New Year 2027 Reels (clean MP4 masters stay in private-assets/reels/)
+app.get('/api/reels', (_req, res) => {
+  res.json({
+    count: REELS_2027.length,
+    reels: REELS_2027
   });
 });
 
@@ -1319,6 +1329,18 @@ async function streamVaultZip(res, opts) {
     }
   }
 
+  // 4 Vertical 9:16 New Year 2027 MP4 Reels (clean unwatermarked HD masters for full packs & Admin Vault)
+  if (!cardsOnly) {
+    const reelsDir = path.join(PRIVATE_ASSETS, 'reels');
+    if (fs.existsSync(reelsDir)) {
+      for (const f of fs.readdirSync(reelsDir).sort()) {
+        if (f.endsWith('.mp4')) {
+          archive.file(path.join(reelsDir, f), { name: `reels-2027/${f}` });
+        }
+      }
+    }
+  }
+
   // Per-pack HD master artwork + 2027 Printable Calendar + Resolution Sheet + Vouchers + Emojis + Wallpapers
   for (const pack of nonCardPacks) {
     const folder = pack.id;
@@ -1356,6 +1378,7 @@ async function streamVaultZip(res, opts) {
         '- Clean unwatermarked HD greeting card artwork',
         '- 150 New Year 2027 Wishes & Blessing Cards (50 English + 50 Hindi + 50 Combined EN+Hindi on the same page, Hindu deity backgrounds on religious cards) + bilingual 3D-flip INDEX-GALLERY.html',
         '- 10 Open-Booklet Folded Greeting Card Spreads (1440x900 landscape, crimson & gold festive + Hindu deity editions)',
+        '- 4 Clean Unwatermarked Vertical 9:16 New Year 2027 MP4 Reels (reels-2027/, H.264 + AAC chime audio)',
         '- Full 12-month Jan-Dec 2027 Printable A4 Landscape Calendar (for every pack!)',
         '- 1-Page tailored 2027 resolution/wealth tracker',
         '- 4 printable couple/bestie/team gift coupons',
