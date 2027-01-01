@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const express = require('express');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
-const archiver = require('archiver');
+const { ZipArchive } = require('archiver');
 const QRCode = require('qrcode');
 const { initializeApp, getApps } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
@@ -1017,15 +1017,16 @@ app.get('/api/download/:orderId', downloadLimiter, async (req, res) => {
       }
     }
 
+    const archive = new ZipArchive({ zlib: { level: 6 } });
+    archive.on('error', (err) => {
+      console.error('Archive error:', err.message);
+      if (!res.headersSent) res.status(500).json({ error: 'Unable to stream download bundle.' });
+      else res.end();
+    });
+
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="utsav-2027-${orderId}.zip"`);
     res.setHeader('Cache-Control', 'no-store');
-
-    const archive = archiver('zip', { zlib: { level: 6 } });
-    archive.on('error', (err) => {
-      console.error('Archive error:', err.message);
-      if (!res.headersSent) res.status(500).end();
-    });
     archive.pipe(res);
 
     // Master sticker sheets + all 8 standalone transparent 512x512 WhatsApp stickers
