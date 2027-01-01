@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=202711" />
+  <link rel="stylesheet" href="/styles.css?v=202712" />
 </head>
 <body>
   <div class="promo-strip">
@@ -28,11 +28,12 @@
 
       <nav class="nav-links" aria-label="Primary">
         <a href="#catalog">Packs</a>
+        <a href="#flip-showcase">3D Flip</a>
         <a href="#wishes-50">150 Cards</a>
         <a href="#folded-spreads">Booklets</a>
         <a href="#studio">Studio</a>
         <a href="#calendar-peek">Calendar</a>
-        <a href="#free-drop">Free Stickers</a>
+        <a href="#free-drop">Free</a>
       </nav>
 
       <div class="nav-actions">
@@ -58,7 +59,7 @@
           </p>
           <div class="hero-cta-row">
             <a class="btn btn-accent btn-lg" href="#catalog">Browse 2027 Packs — From ₹49</a>
-            <a class="btn btn-outline btn-lg" href="#wishes-50">Explore EN + हिंदी + Flip Cards</a>
+            <a class="btn btn-outline btn-lg" href="#flip-showcase">⇄ Try 3D Flip Cards</a>
           </div>
           <div class="hero-metrics tabular">
             <div class="hero-metric">
@@ -143,6 +144,19 @@
           <a class="btn btn-accent btn-sm" href="#catalog">Unlock All 150 + Booklets — ₹49</a>
         </div>
 
+        <!-- Dedicated Interactive 3D Flip Cards Spotlight (always visible!) -->
+        <div class="flip-showcase-box" id="flip-showcase">
+          <div class="flip-showcase-head">
+            <div>
+              <p class="section-kicker" style="margin-bottom:4px;">Live 3D Flip Demo · One Side English, One Side हिंदी</p>
+              <h3>Tap any card below to flip in 3D</h3>
+              <p style="margin:0; font-size:13.5px; color:var(--ink-muted);">Click anywhere on a card — or press <strong>⇄ Flip All 3</strong> — to rotate between English and Hindi.</p>
+            </div>
+            <button class="btn btn-accent btn-sm" id="flipAllDemoBtn" type="button">⇄ Flip All 3 Cards</button>
+          </div>
+          <div class="flip-showcase-grid" id="flipShowcaseGrid"></div>
+        </div>
+
         <div class="wishes-controls-row">
           <div class="filter-bar" role="tablist" aria-label="Filter wish cards by mood" id="wishesFilterBar">
             <button class="filter-tab active" data-wish-filter="all" type="button" role="tab" aria-selected="true">All 50</button>
@@ -152,10 +166,13 @@
             <button class="filter-tab" data-wish-filter="religious" type="button" role="tab" aria-selected="false">Religious (10)</button>
             <button class="filter-tab" data-wish-filter="unique" type="button" role="tab" aria-selected="false">Simple &amp; Unique (10)</button>
           </div>
-          <div class="wish-lang-toggle" role="group" aria-label="Choose card language" id="wishLangToggle">
-            <button class="wish-lang-btn" type="button" data-wish-lang="en">English</button>
-            <button class="wish-lang-btn" type="button" data-wish-lang="hi">हिंदी</button>
-            <button class="wish-lang-btn active" type="button" data-wish-lang="both">Both (EN+हिंदी)</button>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" id="flipAllGridBtn" type="button">⇄ Flip All</button>
+            <div class="wish-lang-toggle" role="group" aria-label="Choose card language" id="wishLangToggle">
+              <button class="wish-lang-btn" type="button" data-wish-lang="en">English</button>
+              <button class="wish-lang-btn" type="button" data-wish-lang="hi">हिंदी</button>
+              <button class="wish-lang-btn active" type="button" data-wish-lang="both">Both (EN+हिंदी)</button>
+            </div>
           </div>
         </div>
 
@@ -422,6 +439,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/app.js?v=202711"></script>
+  <script type="module" src="/app.js?v=202712"></script>
 </body>
 </html>

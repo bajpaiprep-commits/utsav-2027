@@ -289,26 +289,24 @@ function renderWishesGallery() {
   grid.innerHTML = visible.map((w) => {
     const title = isHi ? (w.titleHi || w.title) : w.title;
     const wish = isHi ? (w.wishHi || w.wish) : w.wish;
-    const imgBoth = w.previewImageBoth || w.previewImage;
-    const mediaHtml = isBoth
-      ? `<div class="wish-media protected-wrap" data-open-wish="${escapeHtml(w.id)}" style="cursor:pointer;">
-           <img class="protected-img" src="${escapeHtml(imgBoth)}" alt="${escapeHtml(w.title)} bilingual card preview" draggable="false" />
-           <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(labels[w.category] || w.category)}</span>
-           <button class="flip-pill-btn" type="button" data-quick-flip="${escapeHtml(w.id)}" aria-label="Flip between English and Hindi">⇄ Flip</button>
-         </div>`
-      : `<div class="flip-scene ${isHi ? 'flipped' : ''}" data-card-flip="${escapeHtml(w.id)}">
-           <div class="flip-inner">
-             <div class="flip-face protected-wrap">
-               <img class="protected-img" src="${escapeHtml(w.previewImage)}" alt="${escapeHtml(w.title)} English preview" draggable="false" />
-               <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(WISH_CAT_LABELS[w.category] || w.category)}</span>
-             </div>
-             <div class="flip-face flip-back protected-wrap">
-               <img class="protected-img" src="${escapeHtml(w.previewImageHi || w.previewImage)}" alt="${escapeHtml(w.titleHi || w.title)} Hindi preview" draggable="false" />
-               <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(WISH_CAT_LABELS_HI[w.category] || w.category)}</span>
-             </div>
-           </div>
-           <button class="flip-pill-btn" type="button" data-quick-flip="${escapeHtml(w.id)}" aria-label="Flip card EN to Hindi">⇄ Flip</button>
-         </div>`;
+    const imgFront = isBoth ? (w.previewImageBoth || w.previewImage) : w.previewImage;
+    const frontTag = isBoth ? 'EN+हिंदी' : (WISH_CAT_LABELS[w.category] || w.category);
+    const backImg = w.previewImageHi || w.previewImage;
+    const backTag = WISH_CAT_LABELS_HI[w.category] || w.category;
+    const mediaHtml = `
+      <div class="flip-scene ${isHi ? 'flipped' : ''}" data-card-flip="${escapeHtml(w.id)}">
+        <div class="flip-inner">
+          <div class="flip-face protected-wrap">
+            <img class="protected-img" src="${escapeHtml(imgFront)}" alt="${escapeHtml(w.title)} front preview" draggable="false" />
+            <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(frontTag)}</span>
+          </div>
+          <div class="flip-face flip-back protected-wrap">
+            <img class="protected-img" src="${escapeHtml(backImg)}" alt="${escapeHtml(w.titleHi || w.title)} Hindi back preview" draggable="false" />
+            <span class="wish-cat-tag cat-${escapeHtml(w.category)}">${escapeHtml(backTag)}</span>
+          </div>
+        </div>
+        <button class="flip-pill-btn" type="button" data-quick-flip="${escapeHtml(w.id)}" aria-label="Flip card EN to Hindi">⇄ Flip Card</button>
+      </div>`;
     return `
       <article class="wish-card-wrap">
         ${mediaHtml}
@@ -326,7 +324,7 @@ function renderWishesGallery() {
   grid.querySelectorAll('[data-card-flip]').forEach((scene) => {
     scene.addEventListener('click', (e) => {
       if (e.target.closest('[data-quick-flip]')) return;
-      openWishModal(scene.dataset.cardFlip, scene.classList.contains('flipped') ? 'hi' : 'en');
+      scene.classList.toggle('flipped');
     });
   });
   grid.querySelectorAll('[data-quick-flip]').forEach((btn) => {
@@ -334,14 +332,7 @@ function renderWishesGallery() {
       e.stopPropagation();
       const id = btn.dataset.quickFlip;
       const scene = grid.querySelector(`[data-card-flip="${id}"]`);
-      if (scene) {
-        scene.classList.toggle('flipped');
-      } else {
-        openWishModal(id, 'en');
-        requestAnimationFrame(() => {
-          document.getElementById('modalFlipScene')?.classList.add('flipped');
-        });
-      }
+      if (scene) scene.classList.toggle('flipped');
     });
   });
 
@@ -489,6 +480,44 @@ function openFoldedModal(id) {
   openModal('previewModal');
 }
 
+function renderFlipShowcase() {
+  const grid = $('#flipShowcaseGrid');
+  if (!grid || !state.wishes.length) return;
+  const picks = ['religious-01', 'religious-04', 'happy-01']
+    .map((id) => state.wishes.find((w) => w.id === id))
+    .filter(Boolean);
+
+  grid.innerHTML = picks.map((w) => `
+    <div class="flip-demo-card">
+      <div class="flip-scene" data-demo-flip="${escapeHtml(w.id)}" role="button" tabindex="0" aria-label="Flip ${escapeHtml(w.title)} between English and Hindi">
+        <div class="flip-inner">
+          <div class="flip-face protected-wrap">
+            <img class="protected-img" src="${escapeHtml(w.previewImage)}" alt="${escapeHtml(w.title)} English front" draggable="false" />
+            <span class="wish-cat-tag cat-${escapeHtml(w.category)}">English</span>
+          </div>
+          <div class="flip-face flip-back protected-wrap">
+            <img class="protected-img" src="${escapeHtml(w.previewImageHi || w.previewImage)}" alt="${escapeHtml(w.titleHi || w.title)} Hindi back" draggable="false" />
+            <span class="wish-cat-tag cat-${escapeHtml(w.category)}">हिंदी</span>
+          </div>
+        </div>
+        <button class="flip-pill-btn" type="button">⇄ Flip EN ⇄ हिंदी</button>
+      </div>
+      <div class="flip-demo-caption">
+        <strong>${escapeHtml(w.title)}</strong>
+        <span>Tap card to flip</span>
+      </div>
+    </div>
+  `).join('');
+
+  grid.querySelectorAll('[data-demo-flip]').forEach((scene) => {
+    const flip = () => scene.classList.toggle('flipped');
+    scene.addEventListener('click', flip);
+    scene.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); }
+    });
+  });
+}
+
 function initWishesGallery() {
   const bar = $('#wishesFilterBar');
   if (!bar) return;
@@ -513,6 +542,16 @@ function initWishesGallery() {
       });
     });
   }
+  $('#flipAllDemoBtn')?.addEventListener('click', () => {
+    const scenes = Array.from(document.querySelectorAll('#flipShowcaseGrid .flip-scene'));
+    const shouldFlip = scenes.some((s) => !s.classList.contains('flipped'));
+    scenes.forEach((s, i) => setTimeout(() => s.classList.toggle('flipped', shouldFlip), i * 110));
+  });
+  $('#flipAllGridBtn')?.addEventListener('click', () => {
+    const scenes = Array.from(document.querySelectorAll('#wishesGrid .flip-scene'));
+    const shouldFlip = scenes.some((s) => !s.classList.contains('flipped'));
+    scenes.forEach((s, i) => setTimeout(() => s.classList.toggle('flipped', shouldFlip), Math.min(i * 45, 450)));
+  });
   $('#toggleAllWishesBtn')?.addEventListener('click', () => {
     state.showAllWishes = !state.showAllWishes;
     renderWishesGallery();
@@ -1296,6 +1335,7 @@ async function init() {
   initFilters();
   renderCatalog();
   initWishesGallery();
+  renderFlipShowcase();
   renderWishesGallery();
   renderFoldedSpreads();
   renderCalendarPeek();
