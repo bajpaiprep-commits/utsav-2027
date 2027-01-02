@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { monitorEventLoopDelay } = require('perf_hooks');
 const express = require('express');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
@@ -110,35 +111,116 @@ app.use(
   })
 );
 
-// Rate limiters (anti-scraping, anti-brute-force, anti-claim-spam)
+// Load-shedding & concurrency protection for single-instance Starter Tier container (--max=1)
+const MAX_INFLIGHT_REQUESTS = 35;
+const MAX_CONCURRENT_ZIPS = 2;
+const MAX_EVENT_LOOP_LAG_MS = 350;
+let inflightRequests = 0;
+let activeZipStreams = 0;
+
+const loopMonitor = monitorEventLoopDelay({ resolution: 20 });
+loopMonitor.enable();
+let currentLoopLagMs = 0;
+setInterval(() => {
+  currentLoopLagMs = Math.round(loopMonitor.mean / 1e6);
+  loopMonitor.reset();
+}, 1000).unref();
+
+// Health check (always exempt from rate limits & load shedding so Cloud Run probes stay green)
+app.get('/healthz', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'utsav-2027-storefront',
+    inflight: inflightRequests,
+    activeZips: activeZipStreams,
+    eventLoopLagMs: currentLoopLagMs
+  });
+});
+
+// Reject common vulnerability-scanner & bot probe paths immediately with zero disk/DB work
+const BOT_PROBE_RE = /^\/(?:\.env|\.git|\.well-known\/security|wp-admin|wp-login|wp-content|xmlrpc\.php|phpmyadmin|pma|cgi-bin|admin\.php|config\.php)|(?:\.php|\.asp|\.aspx|\.jsp|\.cgi)$/i;
+app.use((req, res, next) => {
+  if (BOT_PROBE_RE.test(req.path)) {
+    return res.status(404).type('text/plain').send('Not found');
+  }
+  return next();
+});
+
+// Global concurrency & event-loop lag shedding middleware (protects against crash under traffic spikes)
+app.use((req, res, next) => {
+  if (req.path === '/healthz') return next();
+  if (inflightRequests >= MAX_INFLIGHT_REQUESTS || currentLoopLagMs > MAX_EVENT_LOOP_LAG_MS) {
+    res.setHeader('Retry-After', '3');
+    return res.status(503).json({
+      error: 'Storefront is handling peak traffic right now. Please retry in a few seconds.'
+    });
+  }
+  inflightRequests += 1;
+  let decremented = false;
+  const done = () => {
+    if (!decremented) {
+      decremented = true;
+      inflightRequests = Math.max(0, inflightRequests - 1);
+    }
+  };
+  res.on('finish', done);
+  res.on('close', done);
+  return next();
+});
+
+// Multi-tier rate limiters (anti-DDoS, anti-bot-flood, anti-scraping, anti-claim-spam)
+const globalPageLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.path === '/healthz',
+  message: { error: 'Too many requests from your network. Please wait a minute.' }
+});
+const mediaLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 45,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many video preview requests. Please wait a moment.' }
+});
+const apiBurstLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Slow down slightly — too many API requests in 1 minute.' }
+});
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 180,
+  max: 150,
   standardHeaders: true,
   legacyHeaders: false
 });
 const orderLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 25,
+  max: 15,
   message: { error: 'Too many order attempts. Please wait a bit before trying again.' }
 });
 const utrLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 15,
+  max: 12,
   message: { error: 'Too many UTR submissions. Please wait before retrying.' }
 });
 const claimLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 10,
+  max: 8,
   message: { error: 'Too many free sticker claim attempts from this network.' }
 });
 const downloadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 25,
+  max: 15,
   message: { error: 'Download limit reached temporarily. Try again in a few minutes.' }
 });
 
-app.use('/api', apiLimiter);
+app.use(globalPageLimiter);
+app.use('/assets/reels', mediaLimiter);
+app.use('/api', apiBurstLimiter, apiLimiter);
 app.use('/api', (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   res.setHeader('Pragma', 'no-cache');
@@ -150,7 +232,7 @@ app.set('etag', false);
 // Raw body capture exclusively for optional Razorpay HMAC webhook
 app.post(
   '/api/webhooks/razorpay',
-  express.raw({ type: 'application/json', limit: '256kb' }),
+  express.raw({ type: 'application/json', limit: '64kb' }),
   async (req, res) => {
     const secret = process.env.RAZORPAY_WEBHOOK_SECRET || '';
     if (!secret) {
@@ -195,12 +277,7 @@ app.post(
   }
 );
 
-app.use(express.json({ limit: '64kb' }));
-
-// Health check
-app.get('/healthz', (_req, res) => {
-  res.json({ ok: true, service: 'utsav-2027-storefront' });
-});
+app.use(express.json({ limit: '16kb' }));
 
 // Auth middleware (verifies Firebase Google Sign-In ID token strictly on server)
 async function requireAuth(req, res, next) {
@@ -1255,15 +1332,44 @@ app.get('/api/free-sticker/download', downloadLimiter, async (req, res) => {
 });
 
 async function streamVaultZip(res, opts) {
+  if (activeZipStreams >= MAX_CONCURRENT_ZIPS) {
+    res.setHeader('Retry-After', '5');
+    return res.status(503).json({
+      error: 'Another download vault is currently being packaged. Please retry in 5 seconds.'
+    });
+  }
+
+  activeZipStreams += 1;
+  let released = false;
+  const releaseZipSlot = () => {
+    if (!released) {
+      released = true;
+      activeZipStreams = Math.max(0, activeZipStreams - 1);
+    }
+  };
+
+  if (typeof res.setTimeout === 'function') {
+    res.setTimeout(120000);
+  }
+
   const { orderId, buyerEmail, totalInr, packTitles, expanded, giftFree, giftRecipient, isBulk, includeBonusAuto } = opts;
   const nonCardPacks = expanded.filter((p) => !p.cardsOnly);
   const cardsOnly = expanded.length > 0 && nonCardPacks.length === 0;
 
-  const archive = new ZipArchive({ zlib: { level: 6 } });
+  // Level 1 compression cuts CPU by ~80% because JPEGs & MP4s are already compressed
+  const archive = new ZipArchive({ zlib: { level: 1 } });
   archive.on('error', (err) => {
+    releaseZipSlot();
     console.error('Archive error:', err.message);
     if (!res.headersSent) res.status(500).json({ error: 'Unable to stream download bundle.' });
     else res.end();
+  });
+  res.on('finish', releaseZipSlot);
+  res.on('close', () => {
+    releaseZipSlot();
+    if (!res.writableEnded) {
+      try { archive.abort(); } catch { /* ignore */ }
+    }
   });
 
   res.setHeader('Content-Type', 'application/zip');
@@ -1517,6 +1623,40 @@ app.use((req, res) => {
   return res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
-app.listen(PORT, HOST, () => {
+// Central error handler (catches malformed JSON, oversized payloads, and unexpected errors without crashing)
+app.use((err, _req, res, _next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Malformed JSON payload.' });
+  }
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request payload too large.' });
+  }
+  console.error('Unhandled route error:', err?.message || err);
+  if (!res.headersSent) {
+    return res.status(err?.status || 500).json({ error: 'Unexpected server error. Please retry.' });
+  }
+  return undefined;
+});
+
+const server = app.listen(PORT, HOST, () => {
   console.log(`Utsav '27 Hardened Storefront running at http://localhost:${PORT}`);
+});
+
+// Anti-Slowloris & connection-exhaustion timeouts
+server.requestTimeout = 20000;
+server.headersTimeout = 10000;
+server.keepAliveTimeout = 61000;
+server.maxRequestsPerSocket = 100;
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[GUARD] Unhandled promise rejection:', reason?.message || reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[GUARD] Uncaught exception:', err?.message || err);
+});
+
+process.on('SIGTERM', () => {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 8000).unref();
 });
